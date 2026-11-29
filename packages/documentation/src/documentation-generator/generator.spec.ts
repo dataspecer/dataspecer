@@ -21,6 +21,14 @@ function vocabulary(id: string, title: string | Record<string, string>): Control
 }
 
 /**
+ * Property of a vocabulary, which property profiles can profile.
+ */
+function vocabularyProperty(id: string, iri: string) {
+  const end = { iri: null as string | null, name: {}, description: {}, concept: null, cardinality: null };
+  return { id, type: ["relationship"], iri: null, name: {}, description: {}, ends: [end, { ...end, iri }] };
+}
+
+/**
  * Renders only the parts of the documentation that concern controlled
  * vocabularies, using the partials of the default configuration.
  */
@@ -30,6 +38,7 @@ async function render(
   template: string,
   language: string = "en",
   nestedSpecifications: { builder: ProfileModelBuilder, documentationUrl: string, preferDocumentationUrl?: boolean }[] = [],
+  vocabularyProperties: ReturnType<typeof vocabularyProperty>[] = [],
 ): Promise<string> {
   return await generateDocumentation(
     {
@@ -38,6 +47,7 @@ async function render(
         { id: "primary", isPrimary: true, entities: builder.build().getEntities() as never, baseIri: "", documentationUrl: null, title: null },
         // Nested specifications have their own documentation.
         ...nestedSpecifications.map((item, index) => ({ id: `nested-${index}`, isPrimary: false, entities: item.builder.build().getEntities() as never, baseIri: "", documentationUrl: item.documentationUrl, preferDocumentationUrl: item.preferDocumentationUrl, title: null })),
+        { id: "vocabulary", isPrimary: false, entities: Object.fromEntries(vocabularyProperties.map(item => [item.id, item])) as never, baseIri: "", documentationUrl: null, title: null },
         // Every controlled vocabulary is a model of its own.
         ...vocabularies.map(item => ({ id: item.id, isPrimary: false, entities: { [item.id]: item } as never, baseIri: null, documentationUrl: null, title: null })),
       ],
@@ -162,7 +172,7 @@ describe("generateDocumentation controlled vocabularies", () => {
      * Lists the rows of the qualifier as `<domains > range : vocabularies>`.
      */
     const ROWS_TEMPLATE = (qualifier: string) =>
-      `{{#each controlledVocabularyUsagesByQualifier.${qualifier}}}<{{property.id}} [{{#each domains}}{{.}} {{/each}}]> {{range}} : {{#each vocabularies}}{{id}} {{/each}}>{{/each}}`;
+      `{{#each controlledVocabularyUsagesByQualifier.${qualifier}}}<{{property.id}} [{{#each domains}}{{id}} {{/each}}]> {{range}} : {{#each vocabularies}}{{id}} {{/each}}>{{/each}}`;
 
     function collapse(html: string): string {
       return html.replace(/\s+/g, " ");
@@ -196,6 +206,47 @@ describe("generateDocumentation controlled vocabularies", () => {
       const html = collapse(await render(builder, [vocabulary("voc-a", "Vocabulary A")], ROWS_TEMPLATE("may")));
 
       expect(html.match(/<(same-iri-a|same-iri-b|other-iri) /g)).toHaveLength(3);
+    });
+
+    it("Merges property profiles with their own IRIs that profile the same property.", async () => {
+      const builder = createBuilder();
+      const assignment = builder.controlledVocabularyAssignment({ id: "assignment", vocabulary: "voc-a", qualifier: "may" });
+      const range = builder.class({ id: "range", controlledVocabularies: [assignment.identifier] });
+      const domainA = builder.class({ id: "domain-a", iri: "http://example.com/DomainA", name: { en: "Domain A" } });
+      const domainB = builder.class({ id: "domain-b", name: { en: "Domain B" } });
+      const properties = [vocabularyProperty("language", "http://example.com/language"), vocabularyProperty("other", "http://example.com/other")];
+      const profiled = { identifier: "language" };
+      const other = { identifier: "other" };
+      // The domains are added in the reverse order of their names.
+      builder.property({ id: "relationship-b", iri: "http://example.com/b.language", name: { en: "a language" } }).domain(domainB).range(range).profile(profiled);
+      builder.property({ id: "relationship-a", iri: "http://example.com/a.language", name: { en: "b language" } }).domain(domainA).range(range).profile(profiled);
+      builder.property({ id: "relationship-c", iri: "http://example.com/c.other", name: { en: "c other" } }).domain(domainA).range(range).profile(other);
+
+      const rows = collapse(await render(
+        builder,
+        [vocabulary("voc-a", "Vocabulary A")],
+        `{{#each controlledVocabularyUsagesByQualifier.may}}<row {{merged}} [{{#each domains}}{{id}}={{property.id}} {{/each}}]>{{/each}}`,
+        "en", [], properties,
+      ));
+
+      expect(rows).toContain("<row true [domain-a=relationship-a domain-b=relationship-b ]>");
+      expect(rows).toContain("<row false [domain-a=relationship-c ]>");
+
+      const html = collapse(await render(
+        builder,
+        [vocabulary("voc-a", "Vocabulary A")],
+        `{{> definitions}}{{> controlled-vocabulary-usage-table rows=controlledVocabularyUsagesByQualifier.may}}`,
+        "en", [], properties,
+      ));
+
+      // A merged row lists the names and links each domain to its property section.
+      expect(html).toContain("<div>a language</div>");
+      expect(html).toContain("<div>b language</div>");
+      expect(html).toContain('<div><a href="#a.language">Domain A</a></div>');
+      expect(html).toContain('<div><a href="#b.language">Domain B</a></div>');
+      // A row of a single domain links the property and the class profile.
+      expect(html).toContain('<td><a href="#c.other">c other</a></td>');
+      expect(html).toContain('<td><a href="#DomainA">Domain A</a></td>');
     });
 
     it("Lists all vocabularies of the range in the row and each one once.", async () => {
@@ -240,7 +291,7 @@ describe("generateDocumentation controlled vocabularies", () => {
 
       expect(html).toContain("Property domain");
       expect(html.match(/<tr>/g)).toHaveLength(2);
-      expect(html).toMatch(/Domain A<\/a>, <a[^>]*>Domain B<\/a>/);
+      expect(html).toMatch(/Domain A<\/a><\/div> <div><a[^>]*>Domain B<\/a>/);
       expect(html).toMatch(/<div><a href="#cv-Vocabulary-B">Vocabulary B<\/a> \(override\)<\/div>/);
       expect(html).not.toContain("Override");
     });
@@ -375,7 +426,7 @@ describe("generateDocumentation controlled vocabularies", () => {
       return html.replace(/\s+/g, " ");
     }
 
-    it("Lists each used vocabulary once with its name, concept scheme, SKOS flag and links.", async () => {
+    it("Lists each used vocabulary once with its name, SKOS tag, concept scheme and links.", async () => {
       const builder = createBuilder();
       const first = builder.controlledVocabularyAssignment({ vocabulary: "voc-a", qualifier: "must" });
       const second = builder.controlledVocabularyAssignment({ vocabulary: "voc-a", qualifier: "may" });
@@ -389,7 +440,7 @@ describe("generateDocumentation controlled vocabularies", () => {
       ));
 
       expect(html.match(/<tr id=/g)).toHaveLength(1);
-      expect(html).toContain('<tr id="cv-Vocabulary-A"> <td>Vocabulary A</td> <td class="cv-center">yes</td> <td class="cv-iri"><a href="https://example.com/scheme"><code>https://example.com/scheme</code></a></td>');
+      expect(html).toMatch(/<tr id="cv-Vocabulary-A"> <td> Vocabulary A <span class="cv-tag">[^<]*<\/span> <code class="cv-iri">https:\/\/example.com\/scheme<\/code> <\/td>/);
       expect(html).toMatch(/<a class="cv-link" href="https:\/\/example.com\/voc-a" title="Access URL" aria-label="Access URL"><svg /);
       expect(html).toMatch(/<a class="cv-link" href="https:\/\/example.com\/docs" title="Documentation" aria-label="Documentation"><svg /);
     });
@@ -406,7 +457,8 @@ describe("generateDocumentation controlled vocabularies", () => {
       ));
 
       expect(html).not.toContain("https://example.com/download");
-      expect(html).toContain('<td class="cv-center">no</td> <td class="cv-iri">–</td>');
+      expect(html).toContain('class="cv-tag"');
+      expect(html).not.toContain('class="cv-iri"');
       expect(html).toContain('title="Access URL"');
       expect(html).not.toContain('title="Documentation"');
     });

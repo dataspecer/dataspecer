@@ -252,12 +252,17 @@ export async function generateDocumentation(
   const locallyDefinedSemanticEntityByTags = Object.groupBy(sortedSemanticModel, entity => (entity as SemanticModelClassProfile)?.tags?.[0] || "default");
 
   // Reversed view of derived controlled vocabulary usages
-  // For each qualifier, one entry per property listing all controlled vocabularies connected to this property
-  // The property domains and controlled vocabularies are grouped by the property
+  // For each qualifier, one entry per property and range, listing all controlled vocabularies connected to them.
+  // Property profiles of the same profiled properties are grouped by the property.
   type ControlledVocabularyUsage = {
-    // The first relationship of the row, used for the name and link of the property.
+    // The first relationship of the row, used for the name and link of the property in a row of a single domain.
     property: RelationshipLike;
-    domains: string[];
+    // Distinct names of the property across the relationships of the row.
+    names: (LanguageString | null)[];
+    // Each domain with its relationship, which is the one documenting the property for that domain.
+    domains: { id: string; property: RelationshipLike }[];
+    // True when the row has more than one domain.
+    merged: boolean;
     range: string;
     vocabularies: ControlledVocabularyAssignment[];
   };
@@ -267,18 +272,25 @@ export async function generateDocumentation(
       continue;
     }
     const assignments = (entity as RelationshipLike & {derivedControlledVocabularies?: ControlledVocabularyAssignment[]}).derivedControlledVocabularies;
-    const aggregated = (entity as WithAggregation).aggregation ?? entity;
-    const propertyKey = (aggregated as RelationshipLike).ends?.[1]?.iri || getLabel(aggregated, configuration.language) || entity.id;
+    const aggregated = ((entity as WithAggregation).aggregation ?? entity) as RelationshipLike;
+    const end = aggregated.ends?.[1] as (RelationshipLike["ends"][number] & {conceptIris?: string[]}) | undefined;
+    const label = getLabel(aggregated, configuration.language);
+    // A property that profiles nothing is identified by itself.
+    const propertyKey = end?.conceptIris?.length ? [...end.conceptIris].sort() : end?.iri || label || entity.id;
     const domain = entity.ends[0]?.concept;
     const range = entity.ends[1]?.concept;
     for (const assignment of assignments ?? []) {
       const rows = usageRowsByQualifier.get(assignment.qualifier) ?? new Map<string, ControlledVocabularyUsage>();
       usageRowsByQualifier.set(assignment.qualifier, rows);
       const key = JSON.stringify([propertyKey, range]);
-      const row = rows.get(key) ?? {property: entity, domains: [], range, vocabularies: []};
+      const row = rows.get(key) ?? {property: entity, names: [], domains: [], merged: false, range, vocabularies: []};
       rows.set(key, row);
-      if (domain && !row.domains.includes(domain)) {
-        row.domains.push(domain);
+      if (!row.names.some(name => getTranslation(name ?? {}, [configuration.language]).translation === getTranslation(end?.name ?? {}, [configuration.language]).translation)) {
+        row.names.push(end?.name ?? null);
+      }
+      if (domain && !row.domains.some(item => item.id === domain)) {
+        row.domains.push({id: domain, property: entity});
+        row.merged = row.domains.length > 1;
       }
       // The same vocabulary can be assigned through more relationships or class profiles.
       if (!row.vocabularies.some(item => item.vocabulary === assignment.vocabulary)) {
@@ -286,8 +298,15 @@ export async function generateDocumentation(
       }
     }
   }
+  const getDomainLabel = (id: string): string => {
+    const concept = semanticModel[id] as (ClassLike & WithAggregation) | undefined;
+    return (concept ? getLabel(concept.aggregation ?? concept, configuration.language) : null) ?? id;
+  };
   const controlledVocabularyUsagesByQualifier: Record<string, ControlledVocabularyUsage[]> = {};
   for (const [qualifier, rows] of usageRowsByQualifier) {
+    for (const row of rows.values()) {
+      row.domains.sort((a, b) => getDomainLabel(a.id).localeCompare(getDomainLabel(b.id)));
+    }
     controlledVocabularyUsagesByQualifier[qualifier] = [...rows.values()];
   }
 
