@@ -16,6 +16,7 @@ import { semanticModelToLightweightOwl } from "@dataspecer/lightweight-owl";
 import { deepEqual } from "@dataspecer/utilities";
 import { createDataSpecificationVocabulary } from "../semantic-model/dsv-api-v2.ts";
 import type { TermProfile } from "../semantic-model/dsv-model.ts";
+import { createVersionIri } from "./events-to-rdf.ts";
 import type { LdesEvent, LdesEventKind, LdesEventStream, LdesResourceSnapshot, LdesVersion } from "./ldes-model.ts";
 
 export interface TransactionsToLdesInput {
@@ -240,15 +241,6 @@ function defaultTransactionTime(transaction: Transaction): Date {
     return new Date(transaction.time);
   }
   return new Date(0);
-}
-
-/**
- * IRI of the member (version object) of a resource in a transaction. The
- * timestamp makes it independent of transaction identifiers. The stream-wide
- * sequence distinguishes events with the same timestamp and canonical IRI.
- */
-function createVersionIri(iri: string, timestamp: string, sequence: number): string {
-  return iri + (iri.includes("#") ? "-" : "#") + timestamp + "-" + sequence;
 }
 
 function projectProfileModel(input: TransactionsToLdesInput, models: Record<string, EntityRecord>): Map<string, PublishedResource> {

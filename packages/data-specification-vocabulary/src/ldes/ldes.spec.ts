@@ -12,7 +12,10 @@ import type { EntityRecord } from "@dataspecer/core/entity-model";
 import { createUndoOperation, createVersionOperation, generateOperationId, type Operation, type Transaction } from "@dataspecer/core/operation";
 import { groupEventsByVersion } from "./ldes-model.ts";
 import { semanticModelToLightweightOwl } from "@dataspecer/lightweight-owl";
+import { createDefaultApplicationProfileBuilder } from "../semantic-model/default-dsv-model-builder.ts";
 import { createDataSpecificationVocabulary } from "../semantic-model/dsv-api-v2.ts";
+import { DSV_USAGE_EXPECTATION } from "../semantic-model/vocabulary.ts";
+import type { LdesEvent } from "./ldes-model.ts";
 import { ldesToTransactions } from "./events-to-operations.ts";
 import { ldesToRdf } from "./events-to-rdf.ts";
 import { rdfToLdes } from "./rdf-to-events.ts";
@@ -412,4 +415,44 @@ test("Application profile operations roundtrip.", async () => {
   };
 
   expect(project(reconstructed, null)).toStrictEqual(project(original, baseIris["ap"]));
+});
+
+test("Each version of a class profile keeps its own controlled vocabulary assignments.", async () => {
+  const modelIri = "http://example.com/model";
+  const classProfileIri = "http://example.com/model#class";
+
+  const event = (sequence: number, usageExpectationIri: string): LdesEvent => {
+    const builder = createDefaultApplicationProfileBuilder({ iri: modelIri });
+    builder.classProfile({
+      iri: classProfileIri,
+      controlledVocabularyAssignments: [{
+        iri: "http://example.com/model#assignment",
+        controlledVocabularyIri: "http://example.com/vocabulary",
+        usageExpectationIri,
+        replacesIri: "http://example.com/model#replaced-assignment",
+      }],
+    });
+    const issued = `2026-01-0${sequence + 1}T00:00:00.000Z`;
+    return {
+      kind: sequence === 0 ? "create" : "update",
+      iri: classProfileIri,
+      memberIri: `${classProfileIri}-${issued}-${sequence}`,
+      transactionId: null,
+      created: issued,
+      issued,
+      sequence,
+      snapshot: { kind: "term-profile", termProfile: builder.build().classProfiles[0]! },
+    };
+  };
+
+  const stream = {
+    iri: "http://example.com/model/ldes",
+    publishedModelIri: modelIri,
+    events: [event(0, DSV_USAGE_EXPECTATION.may), event(1, DSV_USAGE_EXPECTATION.must)],
+    versions: [],
+  };
+
+  const parsedStream = await rdfToLdes(await ldesToRdf(stream, {}));
+
+  expect(parsedStream.events.map((item) => item.snapshot)).toStrictEqual(stream.events.map((item) => item.snapshot));
 });
