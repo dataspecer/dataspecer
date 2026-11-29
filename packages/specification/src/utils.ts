@@ -101,6 +101,9 @@ export async function generateDsvApplicationProfile(
  * objects of the published representation of the model: DSV term profiles
  * for an application profile, OWL classes and properties for a vocabulary.
  *
+ * Controlled vocabularies are referenced the same way as in
+ * {@link generateDsvApplicationProfile}, using their current state.
+ *
  * When no transaction history is available, the current state of the model
  * is published as a single initial transaction.
  */
@@ -110,6 +113,7 @@ export async function generateLdesOperationStream(
   iri: string,
   streamIri: string,
   history: { models: Record<string, EntityRecord>; transactions: Transaction[] } | undefined,
+  controlledVocabularyCatalogIris?: Map<string, string>,
 ): Promise<string> {
   const publishedModelId = forExportModel.id ?? "model";
 
@@ -141,7 +145,16 @@ export async function generateLdesOperationStream(
     }];
   }
 
+  const controlledVocabularies: Record<string, EntityRecord> = {};
+  for (const model of forContextModels) {
+    if (model.id !== null && isModelControlledVocabulary(model.entities)) {
+      controlledVocabularies[model.id] = model.entities;
+    }
+  }
+
   const input = {
+    controlledVocabularies,
+    controlledVocabularyCatalogIris,
     streamIri,
     publishedModelIri: iri,
     models,

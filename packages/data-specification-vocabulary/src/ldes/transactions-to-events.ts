@@ -55,6 +55,18 @@ export interface TransactionsToLdesInput {
   transactions: Transaction[];
 
   /**
+   * Current state of the controlled vocabulary models, keyed by model id.
+   * They resolve assignment references and are not replayed from the transactions.
+   */
+  controlledVocabularies?: Record<string, EntityRecord>;
+
+  /**
+   * Maps a controlled vocabulary's entity id to the IRI of its catalog,
+   * see createDataSpecificationVocabulary.
+   */
+  controlledVocabularyCatalogIris?: Map<string, string>;
+
+  /**
    * Recorded time of a transaction. Defaults to the {@link Transaction.time}
    * of the transaction, falling back to the epoch.
    */
@@ -252,10 +264,19 @@ function projectProfileModel(input: TransactionsToLdesInput, models: Record<stri
     .filter((id) => id !== input.publishedModelId)
     .map(wrap);
 
+  const controlledVocabularies = Object.entries(input.controlledVocabularies ?? {})
+    .map(([id, entities]) => ({
+      getBaseIri: () => input.baseIris[id] ?? "",
+      getEntities: () => entities,
+    }));
+
   const dsv = createDataSpecificationVocabulary(
-    { semantics: dependencies, profiles: [] },
+    { semantics: dependencies, profiles: [], controlledVocabularies },
     [wrap(input.publishedModelId)],
-    { iri: input.publishedModelIri },
+    {
+      iri: input.publishedModelIri,
+      controlledVocabularyCatalogIris: input.controlledVocabularyCatalogIris,
+    },
   );
 
   const profilesByIri = new Map<string, TermProfile>();

@@ -625,7 +625,8 @@ export async function generateSpecification(packageId: string, context: Generate
       const ldesFileName = isModelVocabulary(model.entities) ? "model.owl.ldes.ttl" : "dsv.ldes.ttl";
       const ldesUrl = urls.artifactUrl(ldesFileName);
       // We need to use empty IRI because LDES consumers we tested require the IRI to match the URL
-      const ldes = await generateLdesOperationStream(model, modelDescriptions, modelIri, "", context.history);
+      const ldes = await generateLdesOperationStream(
+        model, modelDescriptions, modelIri, "", context.history, controlledVocabularyCatalogIris);
       await writeFile(ldesFileName, ldes);
       externalArtifacts["ldes-operations"] = [{ type: ldesFileName, URL: ldesUrl }];
       const ldesDescriptor = {
