@@ -22,7 +22,7 @@ import {
 } from "./n3-reader.ts";
 
 import {
-  RDF, DSV, SKOS, VANN, DCT, DSV_CLASS_ROLE, DSV_MANDATORY_LEVEL,
+  RDF, DSV, DSV_CV, SKOS, VANN, DCT, DSV_CLASS_ROLE, DSV_MANDATORY_LEVEL,
 } from "./vocabulary.ts";
 
 export async function rdfToDsv(
@@ -84,7 +84,7 @@ class RdfLoaderContext {
       this.objectPropertyProfiles.push(subject);
     } else if (DSV.DatatypePropertyProfile.equals(type)) {
       this.datatypePropertyProfiles.push(subject);
-    } else if (DSV.ControlledVocabularyAssignment.equals(type)) {
+    } else if (DSV_CV.Assignment.equals(type)) {
       this.controlledVocabularyAssignments.push(subject);
     }
   }
@@ -216,14 +216,14 @@ class ProfileLoader {
 
   /**
    * Reads this class profile's own controlled vocabulary assignments,
-   * discovered via the backward edge on each assignment (dsv:classProfile)
+   * discovered via the backward edge on each assignment (dsv-cv:classProfile)
    */
   private loadControlledVocabularyAssignments(
     classProfile: N3.Quad_Subject,
   ): ControlledVocabularyAssignmentProfile[] {
     const result: ControlledVocabularyAssignmentProfile[] = [];
     for (const node of this.context.controlledVocabularyAssignments) {
-      const owner = new RdfPropertyReader(this.context, node).iri(DSV.classProfile);
+      const owner = new RdfPropertyReader(this.context, node).iri(DSV_CV.classProfile);
       if (owner !== classProfile.value) {
         continue;
       }
@@ -385,10 +385,10 @@ function loadControlledVocabularyAssignment(
   subject: N3.Quad_Subject,
 ): ControlledVocabularyAssignmentProfile | null {
   const reader = new RdfPropertyReader(context, subject);
-  const controlledVocabularyIri = reader.iri(DSV.controlledVocabulary);
-  const usageExpectationIri = reader.iri(DSV.usageExpectation);
+  const controlledVocabularyIri = reader.iri(DSV_CV.controlledVocabulary);
+  const usageExpectationIri = reader.iri(DSV_CV.usageExpectation);
   if (controlledVocabularyIri === null || usageExpectationIri === null) {
-    console.warn("Invalid dsv:ControlledVocabularyAssignment, missing controlledVocabulary or usageExpectation.", {
+    console.warn("Invalid dsv-cv:Assignment, missing controlledVocabulary or usageExpectation.", {
       subject: subject.value,
       controlledVocabularyIri,
       usageExpectationIri,
@@ -399,7 +399,7 @@ function loadControlledVocabularyAssignment(
     iri: subject.value,
     controlledVocabularyIri,
     usageExpectationIri,
-    replacesIri: reader.iri(DSV.replaces),
+    replacesIri: reader.iri(DCT.replaces),
   };
 }
 

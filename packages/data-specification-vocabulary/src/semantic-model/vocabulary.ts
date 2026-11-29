@@ -80,14 +80,9 @@ export const DSV = {
   "classRole": IRI(DSV_PREFIX + "classRole"),
   "requirementLevel": IRI(DSV_PREFIX + "requirementLevel"),
   "externalDocumentation": IRI(DSV_PREFIX + "externalDocumentation"),
-  // Controlled vocabulary assignment - placeholders, not yet part of the
-  // published dsv namespace, to be swapped once agreed.
-  "ControlledVocabularyAssignment": IRI(DSV_PREFIX + "ControlledVocabularyAssignment"),
-  "classProfile": IRI(DSV_PREFIX + "classProfile"),
-  "controlledVocabulary": IRI(DSV_PREFIX + "controlledVocabulary"),
+  // Links an application profile to its controlled vocabulary catalog.
+  // Not part of the published dsv namespace.
   "controlledVocabularies": IRI(DSV_PREFIX + "controlledVocabularies"),
-  "usageExpectation": IRI(DSV_PREFIX + "usageExpectation"),
-  "replaces": IRI(DSV_PREFIX + "replaces"),
 };
 
 export const DSV_CV_PREFIX = "https://w3id.org/dsv/cv#";
