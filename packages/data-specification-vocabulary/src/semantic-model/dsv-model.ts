@@ -124,26 +124,26 @@ export interface PropertyValueReuse {
 }
 
 /**
- * @lc-resource dsv:ControlledVocabularyAssignment
+ * @lc-resource dsv-cv:Assignment
  */
 export interface ControlledVocabularyAssignmentProfile {
 
   iri: string;
 
   /**
-   * @lc-property dsv:controlledVocabulary
+   * @lc-property dsv-cv:controlledVocabulary
    */
   controlledVocabularyIri: string;
 
   /**
-   * @lc-property dsv:usageExpectation
+   * @lc-property dsv-cv:usageExpectation
    */
   usageExpectationIri: string;
 
   /**
-   * IRI of the ControlledVocabularyAssignment this one overrides, or null.
+   * IRI of the assignment this one overrides, or null.
    *
-   * @lc-property dsv:replaces
+   * @lc-property dct:replaces
    */
   replacesIri: string | null;
 
@@ -180,7 +180,7 @@ export interface ClassProfile extends TermProfile {
   classRole: ClassRole;
 
   /**
-   * @lc-property dsv:controlledVocabularyAssignment
+   * Assignments pointing to this profile with dsv-cv:classProfile.
    */
   controlledVocabularyAssignments: ControlledVocabularyAssignmentProfile[];
 
