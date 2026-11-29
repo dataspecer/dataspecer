@@ -3,9 +3,9 @@ import { DataFactory } from "n3";
 
 import type { OwlClass, OwlProperty } from "@dataspecer/lightweight-owl";
 import { OwlPropertyType } from "@dataspecer/lightweight-owl";
-import type { LanguageString } from "../semantic-model/dsv-model.ts";
+import { isClassProfile, type LanguageString } from "../semantic-model/dsv-model.ts";
 import { DsvWriter, prettyPrintTurtle } from "../semantic-model/dsv-to-rdf.ts";
-import { DSV } from "../semantic-model/vocabulary.ts";
+import { DSV, DSV_CV_PREFIX } from "../semantic-model/vocabulary.ts";
 import type { LdesEvent, LdesEventStream, LdesVersion } from "./ldes-model.ts";
 import { AS, DATASPECER_LDES, DCT, LDES, OWL, RDF, RDFS, TREE, XSD } from "./vocabulary.ts";
 
@@ -39,7 +39,17 @@ export async function ldesToRdf(
       ...(configuration.prefixes || {}),
     },
   };
-  const n3Writer = new N3.Writer({ prefixes: effectiveConfiguration.prefixes });
+  // Declared only when a snapshot has controlled vocabulary assignments.
+  const hasAssignments = stream.events.some(({ snapshot }) =>
+    snapshot?.kind === "term-profile"
+    && isClassProfile(snapshot.termProfile)
+    && snapshot.termProfile.controlledVocabularyAssignments.length > 0);
+  const n3Writer = new N3.Writer({
+    prefixes: {
+      ...effectiveConfiguration.prefixes,
+      ...(hasAssignments ? { "dsv-cv": DSV_CV_PREFIX } : {}),
+    },
+  });
   (new LdesWriter(n3Writer, stream)).writeEventStream();
   // Convert to a string.
   return new Promise((resolve, reject) => n3Writer.end((error, result) => {
