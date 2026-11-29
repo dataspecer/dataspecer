@@ -148,7 +148,7 @@ export const defaultConfiguration: DocumentationConfiguration = {
         <section>
           <h3>{{#iflng "cs"}}Seznam řízených slovníků{{lng}}List of controlled vocabularies{{/iflng}}</h3>
           <p>
-            {{#iflng "cs"}}Seznam obsahuje všechny řízené slovníky, které tato specifikace používá, s odkazy na dokumenaci a ke stažení.{{lng}}The list contains all controlled vocabularies used by this specification, with links to its access URL and documentation.{{/iflng}}
+            {{#iflng "cs"}}Seznam obsahuje všechny řízené slovníky, které tato specifikace používá, s odkazy na dokumentaci a ke stažení.{{lng}}The list contains all controlled vocabularies used by this specification, with links to its access URL and documentation.{{/iflng}}
           </p>
           {{> controlled-vocabularies-table}}
         </section>
@@ -448,19 +448,18 @@ export const defaultConfiguration: DocumentationConfiguration = {
     "controlled-vocabularies-table": `<table class="def cv-table cv-list">
   <thead>
     <tr>
-      <th>{{#iflng "cs"}}Název{{lng}}Name{{/iflng}}</th>
-      <th class="cv-center cv-narrow">SKOS</th>
-      <th>{{#iflng "cs"}}IRI schématu konceptů{{lng}}Concept Scheme IRI{{/iflng}}</th>
+      <th>{{#iflng "cs"}}Název / IRI schématu konceptů SKOS{{lng}}Name / SKOS Concept Scheme IRI{{/iflng}}</th>
       <th class="cv-narrow">{{#iflng "cs"}}Odkazy{{lng}}Links{{/iflng}}</th>
     </tr>
   </thead>
   <tbody>
     {{#each controlledVocabularies}}
       <tr id="{{cvAnchor id}}">
-        <td>{{cvTitle id}}</td>
-        <td class="cv-center">{{#if conformsToSkos}}{{#iflng "cs"}}ano{{lng}}yes{{/iflng}}{{else}}{{#iflng "cs"}}ne{{lng}}no{{/iflng}}{{/if}}</td>
-        <td class="cv-iri">{{#if conformsToSkos}}<a href="{{{references}}}"><code>{{references}}</code></a>{{else}}–{{/if}}</td>
         <td>
+          {{cvTitle id}} <span class="cv-tag">{{#if conformsToSkos}}SKOS{{else}}{{#iflng "cs"}}Mimo SKOS{{lng}}Non-SKOS{{/iflng}}{{/if}}</span>
+          {{#if conformsToSkos}}<code class="cv-iri">{{references}}</code>{{/if}}
+        </td>
+        <td class="cv-narrow">
           {{> controlled-vocabulary-access-link}}
           {{#if documentation}}{{> controlled-vocabulary-documentation-link}}{{/if}}
         </td>
@@ -530,8 +529,22 @@ export const defaultConfiguration: DocumentationConfiguration = {
   <tbody>
     {{#each rows}}
       <tr>
-        <td>{{#with property}}{{relation}}{{/with}}</td>
-        <td>{{#each domains}}{{#semanticEntity .}}{{class}}{{else}}{{.}}{{/semanticEntity}}{{#unless @last}}, {{/unless}}{{/each}}</td>
+        {{#if merged}}
+          {{! A row of several domains stands for several property sections, so each domain links to its own one. }}
+          <td>
+            {{#each names}}
+              <div>{{#translate this}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}</div>
+            {{/each}}
+          </td>
+          <td>
+            {{#each domains}}
+              <div><a href="{{{href property.id}}}">{{#semanticEntity id}}{{#translate aggregation.name}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}{{else}}{{id}}{{/semanticEntity}}</a></div>
+            {{/each}}
+          </td>
+        {{else}}
+          <td>{{#with property}}{{relation}}{{/with}}</td>
+          <td>{{#each domains}}{{#semanticEntity id}}{{class}}{{else}}{{id}}{{/semanticEntity}}{{/each}}</td>
+        {{/if}}
         <td>{{#semanticEntity range}}{{class}}{{else}}{{.}}{{/semanticEntity}}</td>
         <td>
           {{#each vocabularies}}
@@ -816,11 +829,21 @@ var respecConfig = {
     padding: 3px 10px;
   }
 
-  /* The IRI column takes the space the other columns leave, up to a limit. An IRI has no spaces to break at, so beyond it the IRI wraps anywhere. */
+  /* The concept scheme IRI is on its own line under the name. An IRI has no spaces to break at, so it wraps anywhere. */
   table.def.cv-list .cv-iri {
-    min-width: 16em;
-    max-width: 36em;
+    display: block;
     overflow-wrap: anywhere;
+  }
+
+  .cv-tag {
+    display: inline-block;
+    margin-left: 0.5em;
+    padding: 0 0.6em;
+    border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+    border-radius: 1em;
+    background: color-mix(in srgb, currentColor 8%, transparent);
+    font-size: 0.75em;
+    white-space: nowrap;
   }
 
   /* Columns with a short content are as narrow as the content. */
@@ -835,10 +858,6 @@ var respecConfig = {
     font-weight: bold;
     background: color-mix(in srgb, currentColor 8%, transparent);
     border-bottom: 2px solid color-mix(in srgb, currentColor 35%, transparent);
-  }
-
-  table.def.cv-list .cv-center {
-    text-align: center;
   }
 
   a.cv-link + a.cv-link {
