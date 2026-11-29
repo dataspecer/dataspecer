@@ -1,6 +1,6 @@
-import { LocalEntityWrapped } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import type { EntityRecord } from "@dataspecer/core/entity-model";
 import { SemanticModelClass } from "@dataspecer/core-v2/semantic-model/concepts";
-import { SemanticModelClassProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
+import type { AggregatedProfiledSemanticModelClass } from "@dataspecer/core-v2/semantic-model/profile/aggregator";
 import { clone } from "@dataspecer/core/core";
 import { StructureModel, StructureModelClass, StructureModelComplexType, StructureModelProperty } from "@dataspecer/generators/structure-model/model";
 import { JsonConfiguration } from "../configuration.ts";
@@ -16,7 +16,7 @@ import type { JsonTypeStructureModelProperty } from "./json-schema-model-adapter
 export function structureModelAddIdAndTypeProperties(
   structure: StructureModel,
   configuration: JsonConfiguration,
-  semanticModel: Record<string, LocalEntityWrapped>,
+  semanticModel: EntityRecord,
 ): StructureModel {
   const result = clone(structure) as StructureModel;
   const classes = result.getClasses();
@@ -38,7 +38,7 @@ export function structureModelAddIdAndTypeProperties(
       !structureClass.isReferenced
     ) {
       if (localClassConfiguration.jsonTypeKeyAlias !== null) {
-        const typeKeyValue = getClassTypeKey(semanticModel[structureClass.pimIri] as LocalEntityWrapped<SemanticModelClass | SemanticModelClassProfile>, structureClass, configuration, structure.jsonLdTypeMapping);
+        const typeKeyValue = getClassTypeKey(semanticModel[structureClass.pimIri] as SemanticModelClass | AggregatedProfiledSemanticModelClass, structureClass, configuration, structure.jsonLdTypeMapping);
 
         const id = new StructureModelProperty();
         id.technicalLabel = localClassConfiguration.jsonTypeKeyAlias;

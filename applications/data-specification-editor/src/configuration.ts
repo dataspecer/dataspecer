@@ -1,7 +1,12 @@
 import { resolveConfigurationHelper, mergeShallowConfigurationHelper, type Configuration, type ConfigurationChain } from "@dataspecer/core/configuration";
 import { CASINGS } from "./editor/operations/context/operation-context";
 
+export type ApplicationProfileEditingMode = "read-only" | "modify-only" | "create-missing" | "create-profiles";
+
 export const DefaultClientConfiguration = {
+  // todo: default should depend on whether we are working with structure only SDS or normal AP
+  applicationProfileEditingMode: "create-missing" as ApplicationProfileEditingMode,
+
   technicalLabelCasingConvention: "snake_case" as (typeof CASINGS)[number],
 
   technicalLabelSpecialCharacters: "allow" as "allow" | "remove-diacritics" | "remove-all",

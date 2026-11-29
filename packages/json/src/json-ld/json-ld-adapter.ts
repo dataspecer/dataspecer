@@ -1,3 +1,4 @@
+import type { EntityRecord } from "@dataspecer/core/entity-model";
 import { assertNot, LanguageString } from "@dataspecer/core/core";
 import { pathRelative } from "@dataspecer/core/core/utilities/path-relative";
 import { DataSpecificationArtefact, DataSpecificationSchema } from "@dataspecer/core/data-specification/model";
@@ -6,10 +7,9 @@ import { StructureModel, StructureModelClass, StructureModelComplexType, Structu
 import { OFN } from "@dataspecer/core/well-known";
 import { JsonConfiguration, resolveJsonConfig } from "../configuration.ts";
 import { JSON_LD_GENERATOR } from "./json-ld-generator.ts";
-import { AggregatedEntityInApplicationProfileAggregator, LocalEntityWrapped, splitProfileToSingleConcepts } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import { splitProfileToSingleConcepts } from "@dataspecer/profile-model/aggregation";
 import { SemanticModelClass, SemanticModelRelationship } from "@dataspecer/core-v2/semantic-model/concepts";
-import { SemanticModelClassProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
-import type { AggregatedProfiledSemanticModelRelationship } from "@dataspecer/core-v2/semantic-model/profile/aggregator";
+import type { AggregatedProfiledSemanticModelRelationship, AggregatedProfiledSemanticModelClass } from "@dataspecer/core-v2/semantic-model/profile/aggregator";
 
 // JSON-LD version
 const VERSION = 1.1;
@@ -54,16 +54,16 @@ function getPrefixesForContext(localPrefixes: Record<string, string>, parentPref
 /**
  * Returns string array that is used for the @type key in the JSON-LD context and JSON schema.
  */
-export function getClassTypeKey(cls: LocalEntityWrapped<SemanticModelClass | SemanticModelClassProfile>, structureClass: StructureModelClass, configuration: JsonConfiguration, preDefinedMapping: Record<string, string>): string[] {
+export function getClassTypeKey(cls: SemanticModelClass | AggregatedProfiledSemanticModelClass, structureClass: StructureModelClass, configuration: JsonConfiguration, preDefinedMapping: Record<string, string>): string[] {
   const concepts = splitProfileToSingleConcepts(cls);
   const mappingType = configuration.jsonDefaultTypeKeyMapping;
 
   if (mappingType === "technical-label" && concepts.length <= 1) {
-    return [preDefinedMapping[concepts[0]?.aggregatedEntity.iri] ?? structureClass.technicalLabel];
+    return [preDefinedMapping[concepts[0]?.iri] ?? structureClass.technicalLabel];
   }
 
   if (mappingType === "human-label") {
-    return concepts.map(concept => preDefinedMapping[concept.aggregatedEntity.iri] ?? pickTypeLabel(concept.aggregatedEntity.name, configuration));
+    return concepts.map(concept => preDefinedMapping[concept.iri] ?? pickTypeLabel(concept.name, configuration));
   }
 
   throw new Error(`Unknown mapping type ${mappingType}`);
@@ -74,9 +74,9 @@ export class JsonLdAdapter {
   protected context: ArtefactGeneratorContext;
   protected artefact: DataSpecificationArtefact;
   protected configuration: JsonConfiguration;
-  protected semanticModel: Record<string, LocalEntityWrapped>;
+  protected semanticModel: EntityRecord;
 
-  constructor(model: StructureModel, context: ArtefactGeneratorContext, artefact: DataSpecificationArtefact, semanticModel: Record<string, LocalEntityWrapped>) {
+  constructor(model: StructureModel, context: ArtefactGeneratorContext, artefact: DataSpecificationArtefact, semanticModel: EntityRecord) {
     this.model = model;
     this.context = context;
     this.artefact = artefact;
@@ -212,18 +212,18 @@ export class JsonLdAdapter {
       const contextType = cls.instancesSpecifyTypes === "NEVER" ? "PROPERTY-SCOPED" : (cls.instancesSpecifyTypes === "OPTIONAL" ? "BOTH" : "TYPE-SCOPED");
       const propertiesUseParentContext = contextType !== "TYPE-SCOPED";
 
-      const semanticClassWrapped = this.semanticModel[cls.pimIri] as LocalEntityWrapped<SemanticModelClassProfile>;
+      const semanticClass = this.semanticModel[cls.pimIri] as AggregatedProfiledSemanticModelClass;
 
-      const classConcepts = splitProfileToSingleConcepts(semanticClassWrapped);
+      const classConcepts = splitProfileToSingleConcepts(semanticClass);
 
       // For each "real class"
       if (contextType !== "PROPERTY-SCOPED") {
         for (const concept of classConcepts) {
-          const iri = concept.aggregatedEntity["conceptIris"]?.[0] ?? concept.aggregatedEntity.iri;
+          const iri = concept["conceptIris"]?.[0] ?? concept.iri;
           if (!mappingToProperties[iri]) {
             mappingToProperties[iri] = new Set();
           }
-          mappingToTypeName[iri] = customTypeNames[iri] ?? pickTypeLabel(concept.aggregatedEntity.name, this.configuration);
+          mappingToTypeName[iri] = customTypeNames[iri] ?? pickTypeLabel(concept.name, this.configuration);
           if (this.configuration.jsonDefaultTypeKeyMapping === "technical-label") {
             if (classConcepts.length > 1 && !customTypeNames[iri]) {
               console.warn("JSON-LD generator: Technical labels as type keys are not supported for multiprofiles. Fallback to class name.");
@@ -231,7 +231,7 @@ export class JsonLdAdapter {
               mappingToTypeName[iri] = cls.technicalLabel;
             }
           }
-          idToIri[concept.aggregatedEntity.id] = iri;
+          idToIri[concept.id] = iri;
         }
       }
 
@@ -245,17 +245,17 @@ export class JsonLdAdapter {
             continue;
           }
 
-          const semanticPropertyWrapped = this.semanticModel[property.pimIri] as AggregatedEntityInApplicationProfileAggregator<SemanticModelRelationship & AggregatedProfiledSemanticModelRelationship>;
-          const concepts = splitProfileToSingleConcepts(semanticPropertyWrapped);
+          const semanticProperty = this.semanticModel[property.pimIri] as AggregatedProfiledSemanticModelRelationship;
+          const concepts = splitProfileToSingleConcepts(semanticProperty);
 
-          const conceptIris = [... new Set(semanticPropertyWrapped.aggregatedEntity.ends[property.isReverse ? 0 : 1].conceptIris)];
+          const conceptIris = [... new Set(semanticProperty.ends[property.isReverse ? 0 : 1].conceptIris)];
 
           if (conceptIris.length > 1) {
             throw new Error("JSON-LD generator: Multiprofile for relationships is not supported by JSON generators! Given relationship has following IRIs: " + conceptIris.join(", "));
           }
 
-          const relationshipConceptWrapped = concepts[0] as LocalEntityWrapped<SemanticModelRelationship>;
-          const sourceSemanticId = relationshipConceptWrapped.aggregatedEntity.ends[property.isReverse ? 1 : 0].concept;
+          const relationshipConcept = concepts[0] as SemanticModelRelationship;
+          const sourceSemanticId = relationshipConcept.ends[property.isReverse ? 1 : 0].concept;
 
           if (idToIri[sourceSemanticId] && mappingToProperties[idToIri[sourceSemanticId]] && !propertiesUseParentContext) {
             mappingToProperties[idToIri[sourceSemanticId]].add(property);

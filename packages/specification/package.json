@@ -12,12 +12,9 @@
     ".": "./lib/index.js",
     "./aggregator-builder": "./lib/aggregator-builder/index.js",
     "./documentation": "./lib/documentation/index.js",
-    "./dsv": "./lib/dsv/index.js",
-    "./model-repository": "./lib/model-repository/index.js",
+    "./hierarchical-semantic-aggregator": "./lib/hierarchical-semantic-aggregator/index.js",
     "./specification": "./lib/specification/index.js",
-    "./v1": "./lib/v1/index.js",
-    "./memory-store": "./lib/memory-store.js",
-    "./model-loader": "./lib/model-loader.js"
+    "./v1": "./lib/v1/index.js"
   },
   "dependencies": {
     "@dataspecer/controlled-vocabulary-model": "*",
@@ -48,6 +45,7 @@
   },
   "devDependencies": {
     "@dataspecer/profile-model": "*",
+    "@dataspecer/semantic-model": "*",
     "typescript": "^7.0.2",
     "vitest": "^5.0.3"
   }

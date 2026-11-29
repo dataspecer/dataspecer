@@ -6,18 +6,17 @@ import {
   ApplicationProfileAggregator,
   VocabularyAggregator,
   type EntityModel,
-  type SemanticModelAggregator,
-} from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+} from "./index.ts";
 import { LOCAL_SEMANTIC_MODEL } from "@dataspecer/core-v2/model/known-models";
 import type { EntityRecord } from "@dataspecer/core/entity-model";
-import { createWritableInMemoryProfileModel } from "../index.ts";
+import { createWritableInMemoryProfileModel } from "@dataspecer/profile-model";
 import type {
   CreateClassProfileItem,
   CreateRelationshipProfileItem,
   DeleteProfileItem,
   ModifyProfileItem,
-} from "./evolution-items.ts";
-import { analyzeProfileEvolution } from "./profile-model.ts";
+} from "@dataspecer/profile-model/hooks";
+import { analyzeProfileEvolution } from "@dataspecer/profile-model/hooks";
 
 const profileFactory = createDefaultSemanticModelProfileOperationFactory();
 
@@ -143,14 +142,15 @@ function asEntityModel(entities: EntityRecord): EntityModel {
  * `@dataspecer/specification/aggregator-builder` in production: the parent
  * application profile on top of the vocabulary.
  */
-function buildAggregator(models: Record<string, EntityRecord>): SemanticModelAggregator {
+function aggregate(models: Record<string, EntityRecord>): EntityRecord {
   const vocabulary = new VocabularyAggregator(asEntityModel(models[VOCABULARY_ID]!));
   // The aggregator identifies the profile model by its main entity.
   const parentEntities: EntityRecord = {
     ...models[PARENT_ID]!,
     [PARENT_ID]: { id: PARENT_ID, type: [LOCAL_SEMANTIC_MODEL] },
   };
-  return new ApplicationProfileAggregator(asEntityModel(parentEntities), vocabulary, true);
+  const aggregator = new ApplicationProfileAggregator(asEntityModel(parentEntities), vocabulary, true);
+  return aggregator.getAggregatedEntities();
 }
 
 function analyze(operations: Parameters<typeof analyzeProfileEvolution>[0]["operations"]) {
@@ -162,7 +162,7 @@ function analyze(operations: Parameters<typeof analyzeProfileEvolution>[0]["oper
     upstreamModelId: PARENT_ID,
     operations,
     profileEntities: buildChildProfile(),
-    buildAggregator,
+    aggregate,
   });
 }
 

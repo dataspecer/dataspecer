@@ -6,10 +6,13 @@
   "backward associations": "Zpětné asociace",
   "close button": "Zavřít",
   "confirm button": "Přidat",
+  "create profile": "Vytvořit profil",
+  "create profile explanation": "V aplikačním profilu vytvoří profil vztahu a podle potřeby také profil související třídy pro použití ve struktuře.",
   "no ancestors no associations no attributes": "Žádné dostupné rodičovské třídy, asociace a atributy.",
   "no associations": "Žádné dostupné asociace",
   "no associations no attributes": "Žádné dostupné asociace a atributy.",
   "no attributes": "Žádné dostupné atributy",
   "no backward associations": "Žádné dostupné asociace",
-  "title": "Přidat interpretované okolí"
+  "title": "Přidat interpretované okolí",
+  "loading failed": "Hierarchii nebo vlastnosti se nepodařilo načíst. Zavřete dialog a otevřete jej znovu."
 }

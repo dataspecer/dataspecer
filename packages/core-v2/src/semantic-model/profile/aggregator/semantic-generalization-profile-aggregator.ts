@@ -29,5 +29,6 @@ function aggregateSemanticModelGeneralizationProfile(
   return {
     ...profile,
     type: ["generalization", "aggregate"],
+    sources: [],
   };
 }

@@ -3,7 +3,7 @@ import { CONTROLLED_VOCABULARY_MODEL } from "@dataspecer/core-v2/model/known-mod
 import { SemanticModelClass, SemanticModelGeneralization, SemanticModelRelationship, type SemanticModelRelationshipEnd } from "@dataspecer/core-v2/semantic-model/concepts";
 import { isControlledVocabularyAssignment, type ControlledVocabularyAssignment } from "@dataspecer/core-v2/semantic-model/profile/concepts";
 import type { DataPsmResource } from "@dataspecer/core/data-psm/model/data-psm-resource";
-import type { EntityRecord } from "@dataspecer/core/entity-model";
+import type { Entity, EntityRecord } from "@dataspecer/core/entity-model";
 import type { ModelIdentifier } from "@dataspecer/core/model";
 import type { ProjectModelEntity } from "@dataspecer/core/project-model";
 import { getDataSpecificationWithModels } from "@dataspecer/specification/specification";
@@ -58,28 +58,26 @@ export function getSpecificationFromModels(
   const specification = getDataSpecificationWithModels(projectId, allModels);
 
   // Aggregated semantic model is a single model containing entities.
-  const aggregatedWrappedEntities = specification.semanticModelAggregator.getAggregatedEntities();
-  const unwrappedEntities = Object.values(aggregatedWrappedEntities).map((entity) => entity.aggregatedEntity);
+  const entities: Entity[] = Object.values(specification.semanticModelAggregator.getAggregatedEntities());
 
   // An aggregated class profile lists also the assignments it gets from the
   // profiles it profiles. When those are in a package nested in the
   // specification, the assignments are provided by the aggregator of that
   // package only. They are added, so that every listed assignment is part of
   // the returned model.
-  const includedIds = new Set(unwrappedEntities.map((entity) => entity.id));
+  const includedIds = new Set(entities.map((entity) => entity.id));
   const referencedAssignmentIds = new Set(
-    unwrappedEntities.flatMap((entity) => (entity as WithControlledVocabularies).controlledVocabularies ?? []),
+    entities.flatMap((entity) => (entity as WithControlledVocabularies).controlledVocabularies ?? []),
   );
-  for (const aggregator of specification.projectSemanticModels) {
-    for (const wrappedEntity of Object.values(aggregator.getAggregatedEntities())) {
-      const entity = wrappedEntity.aggregatedEntity;
+  for (const model of Object.values(specification.projectSemanticModels)) {
+    for (const entity of Object.values(model)) {
       if (isControlledVocabularyAssignment(entity) && referencedAssignmentIds.has(entity.id) && !includedIds.has(entity.id)) {
-        unwrappedEntities.push(entity);
+        entities.push(entity);
         includedIds.add(entity.id);
       }
     }
   }
-  const aggregatedSemanticModel = unwrappedEntities as AggregatedSemanticModel;
+  const aggregatedSemanticModel = entities as AggregatedSemanticModel;
 
   // Now process structure models
   const structureModels = Object.values(specification.structureModels).map((structureModel) => {

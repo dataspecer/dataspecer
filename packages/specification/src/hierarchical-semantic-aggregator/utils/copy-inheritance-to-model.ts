@@ -1,11 +1,12 @@
-import { Entity } from "../../entity-model/index.ts";
-import { isSemanticModelGeneralization, SemanticModelClass, SemanticModelGeneralization } from "../../semantic-model/concepts/index.ts";
-import { createClass, createGeneralization } from "../../semantic-model/operations/index.ts";
+import { Entity } from "@dataspecer/core/entity-model";
+import { isSemanticModelGeneralization, SemanticModelClass, SemanticModelGeneralization } from "@dataspecer/core-v2/semantic-model/concepts";
+import { createClass, createGeneralization } from "@dataspecer/core-v2/semantic-model/operations";
 import { EntityModel } from "./entity-model.ts";
 
 /**
- * Copies classes with their inheritance from the source model to the target model.
- * Starts with {@link fromClassId} and ends with {@link toClassId}. These ids refer to the source model.
+ * Copies classes with their inheritance from the source model to the target
+ * model. Starts with {@link fromClassId} and ends with {@link toClassId}. These
+ * ids refer to the source model.
  */
 export function copyInheritanceToModel(targetSemanticModel: EntityModel, sourceSemanticModel: Entity[], fromClassId: string, toClassId: string) {
   const fromClass = sourceSemanticModel.find((e) => e.id === fromClassId) as SemanticModelClass;

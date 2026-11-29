@@ -3,7 +3,7 @@ import { DataPsmClass } from "@dataspecer/core/data-psm/model";
 import { DataPsmCreateClass, DataPsmDeleteClass, DataPsmReplaceAlongInheritance } from "@dataspecer/core/data-psm/operation";
 import { ComplexOperation } from "@dataspecer/federated-observable-store/complex-operation";
 import { FederatedObservableStore } from "@dataspecer/federated-observable-store/federated-observable-store";
-import { SemanticModelAggregator } from '@dataspecer/core-v2/hierarchical-semantic-aggregator';
+import { SemanticModelAggregatorEditor } from '@dataspecer/specification/hierarchical-semantic-aggregator';
 import { TechnicalLabelOperationContext } from "./context/technical-label-operation-context";
 
 /**
@@ -16,7 +16,7 @@ export class ReplaceAlongInheritance implements ComplexOperation {
   private readonly toSemanticClassId: string;
   private store!: FederatedObservableStore;
   private context: TechnicalLabelOperationContext | null = null;
-  private semanticStore!: SemanticModelAggregator;
+  private semanticStore!: SemanticModelAggregatorEditor;
 
   /**
    * @param fromDataPsmClassId Class IRI from the local store that is to be replaced and removed.
@@ -32,7 +32,7 @@ export class ReplaceAlongInheritance implements ComplexOperation {
     this.store = store;
   }
 
-  setSemanticStore(semanticStore: SemanticModelAggregator) {
+  setSemanticStore(semanticStore: SemanticModelAggregatorEditor) {
     this.semanticStore = semanticStore;
   }
 
@@ -43,7 +43,7 @@ export class ReplaceAlongInheritance implements ComplexOperation {
   execute(): void {
     const fromDataPsmClass = this.store.readResource(this.fromDataPsmClassId) as DataPsmClass;
     const dataPsmSchemaIri = this.store.getSchemaForResource(fromDataPsmClass.iri as string) as string;
-    const newSemanticClass = this.semanticStore.getLocalEntity(this.toSemanticClassId).aggregatedEntity as SemanticModelClass;
+    const newSemanticClass = this.semanticStore.getLocalEntity(this.toSemanticClassId) as SemanticModelClass;
 
     // Create data PSM class
 

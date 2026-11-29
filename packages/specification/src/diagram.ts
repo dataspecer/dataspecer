@@ -12,18 +12,18 @@ import { measureVisualModelNodes, type SvgRenderOptions } from "@dataspecer/diag
 import { Direction, getDefaultUserGivenAlgorithmConfigurationsFull, performLayoutOfSemanticModel } from "@dataspecer/layout";
 import { buildModelHierarchy } from "@dataspecer/model-hierarchy";
 import { isVisualNode, isVisualRelationship, type VisualEntity, type VisualNode, type VisualRelationship } from "@dataspecer/visual-model";
-import { build as buildSemanticModelAggregator } from "./aggregator-builder/semantic-model-aggregator-builder.ts";
+import { aggregate } from "./aggregator-builder/semantic-model-aggregator-builder.ts";
 
 export function prepareDiagramRendering(
   packageId: string,
   models: Record<string, EntityRecord>,
 ) {
   const hierarchy = buildModelHierarchy(packageId, models);
-  const aggregatedEntities = buildSemanticModelAggregator(packageId, hierarchy, models, undefined, undefined, { forcePassThrough: true }).getAggregatedEntities();
+  const aggregatedEntities = aggregate(packageId, hierarchy, models, { forcePassThrough: true });
   const diagramModels: Record<string, EntityRecord> = Object.fromEntries(
     Object.entries(models).map(([id, entities]) => [
       id,
-      Object.fromEntries(Object.entries(entities).map(([entityId, entity]) => [entityId, aggregatedEntities[entityId]?.aggregatedEntity ?? entity])),
+      Object.fromEntries(Object.entries(entities).map(([entityId, entity]) => [entityId, aggregatedEntities[entityId] ?? entity])),
     ]),
   );
   return { diagramModels };

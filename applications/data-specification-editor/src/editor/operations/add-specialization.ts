@@ -2,7 +2,7 @@ import { SemanticModelClass } from "@dataspecer/core-v2/semantic-model/concepts"
 import { DataPsmCreateClass, DataPsmCreateInclude, DataPsmSetChoice, DataPsmWrapWithOr } from "@dataspecer/core/data-psm/operation";
 import { ComplexOperation } from "@dataspecer/federated-observable-store/complex-operation";
 import { FederatedObservableStore } from "@dataspecer/federated-observable-store/federated-observable-store";
-import { SemanticModelAggregator } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import { SemanticModelAggregatorEditor } from "@dataspecer/specification/hierarchical-semantic-aggregator";
 import { TechnicalLabelOperationContext } from "./context/technical-label-operation-context";
 
 /**
@@ -19,7 +19,7 @@ export class AddSpecialization implements ComplexOperation {
 
   private store!: FederatedObservableStore;
   private context: TechnicalLabelOperationContext | null = null;
-  private semanticStore!: SemanticModelAggregator;
+  private semanticStore!: SemanticModelAggregatorEditor;
 
   constructor(forDataPsmClassId: string, wrappedOrId: string | undefined, semanticClassId: string) {
     this.forDataPsmClassId = forDataPsmClassId;
@@ -31,7 +31,7 @@ export class AddSpecialization implements ComplexOperation {
     this.store = store;
   }
 
-  setSemanticStore(semanticStore: SemanticModelAggregator) {
+  setSemanticStore(semanticStore: SemanticModelAggregatorEditor) {
     this.semanticStore = semanticStore;
   }
 
@@ -40,7 +40,7 @@ export class AddSpecialization implements ComplexOperation {
   }
 
   execute(): void {
-    const targetSemanticClass = this.semanticStore.getLocalEntity(this.semanticClassId).aggregatedEntity as SemanticModelClass;
+    const targetSemanticClass = this.semanticStore.getLocalEntity(this.semanticClassId) as SemanticModelClass;
     const dataPsmSchema = this.store.getSchemaForResource(this.forDataPsmClassId) as string;
 
     // FIRST: Get wrapping *OR* or create it

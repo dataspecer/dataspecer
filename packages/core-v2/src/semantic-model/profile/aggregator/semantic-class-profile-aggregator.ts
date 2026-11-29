@@ -132,6 +132,10 @@ function aggregateSemanticModelClassProfile(
     // on about how and what is part of the result.
     id: profile.id,
     type: ["class-profile", "aggregate"],
+    sources: profile.profiling.map(getProfiled).filter(
+      (entity): entity is SemanticModelClass | SemanticModelClassProfile | AggregatedProfiledSemanticModelClass =>
+        entity !== null && (isSemanticModelClass(entity) || isSemanticModelClassProfile(entity)),
+    ),
     iri: profile.iri,
     name: name,
     nameFromProfiled: profile.nameFromProfiled,

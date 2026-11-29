@@ -1,11 +1,11 @@
-import { isSemanticModelClass, SemanticModelClass, SemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
+import { isSemanticModelClass, SemanticModelClass } from "@dataspecer/core-v2/semantic-model/concepts";
 import { useResource } from "@dataspecer/federated-observable-store-react/use-resource";
 import { Box, Button, DialogActions, DialogContent, DialogTitle } from "@mui/material";
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { dialog, useDialog } from "../../../dialog";
 import { useAsyncMemo } from "../../../hooks/use-async-memo";
-import { ExternalEntityWrapped } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import { ExternalSemanticEntity } from "@dataspecer/specification/hierarchical-semantic-aggregator";
 import { isAncestorOf } from "../../../utils/is-ancestor-of";
 import { ConfigurationContext } from "../../App";
 import { PimClassDetailDialog } from "../../detail/pim-class-detail-dialog";
@@ -33,18 +33,17 @@ export const AddToOrDialog = dialog<{
 
     const middleClassIri = semanticClassId;
 
-    const descendants: ExternalEntityWrapped<SemanticModelClass>[] = [];
+    const descendants: ExternalSemanticEntity<SemanticModelClass>[] = [];
 
-    const unwrappedFullInheritance = fullInheritance.map((entity) => entity.aggregatedEntity);
-    const resources = fullInheritance.filter(((entity) => isSemanticModelClass(entity.aggregatedEntity)) as (entity) => entity is ExternalEntityWrapped<SemanticModelEntity>);
+    const resources = fullInheritance.filter((entity): entity is ExternalSemanticEntity<SemanticModelClass> => isSemanticModelClass(entity));
     for (const resource of resources) {
-      if (isAncestorOf(unwrappedFullInheritance, middleClassIri, resource.aggregatedEntity.id)) {
-        descendants.push(resource as ExternalEntityWrapped<SemanticModelClass>);
+      if (isAncestorOf(fullInheritance, middleClassIri, resource.id)) {
+        descendants.push(resource as ExternalSemanticEntity<SemanticModelClass>);
       }
     }
 
     return descendants;
-  }, [fullInheritance], []) as [ExternalEntityWrapped<SemanticModelClass>[], boolean];
+  }, [fullInheritance], []) as [ExternalSemanticEntity<SemanticModelClass>[], boolean];
 
   return <>
     <DialogTitle>
@@ -56,9 +55,9 @@ export const AddToOrDialog = dialog<{
           semanticModelClass={resource}
           onClick={async () => {
             const localEntity = await semanticModelAggregator.externalEntityToLocalForHierarchyExtension(pimResource.id, resource, false, fullInheritance);
-            onSelected(localEntity.aggregatedEntity.id);
+            onSelected(localEntity.id);
           }}
-          onInfo={() => PimClassDetail.open({ iri: resource.aggregatedEntity.id })}
+          onInfo={() => PimClassDetail.open({ iri: resource.id })}
         />)}
       </Box>
     </DialogContent>
