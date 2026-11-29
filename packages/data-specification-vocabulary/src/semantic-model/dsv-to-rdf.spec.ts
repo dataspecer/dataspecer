@@ -3,7 +3,8 @@ import { describe, expect, test } from "vitest";
 import { DEFAULT_CONTROLLED_VOCABULARY, type ControlledVocabulary } from "@dataspecer/controlled-vocabulary-model";
 import { dsvToRdf } from "./dsv-to-rdf.ts";
 import type { ApplicationProfile } from "./dsv-model.ts";
-import { DSV, RDF } from "./vocabulary.ts";
+import { DSV, DSV_USAGE_EXPECTATION, RDF } from "./vocabulary.ts";
+import { createDefaultApplicationProfileBuilder } from "./default-dsv-model-builder.ts";
 
 const PROFILE_IRI = "http://example.com/profile";
 const CATALOG_IRI = "http://example.com/controlled-vocabulary-catalog/package-1";
@@ -58,6 +59,36 @@ describe("dsvToRdf controlled vocabulary catalog link", () => {
 
   test("There is no link without a catalog IRI.", async () => {
     expect(linksFromProfile(await parse({ controlledVocabularies: [vocabulary] }))).toStrictEqual([]);
+  });
+
+});
+
+describe("dsvToRdf controlled vocabulary assignment", () => {
+
+  test("Writes the assignment with DSV-CV terms and dct:replaces.", async () => {
+    const builder = createDefaultApplicationProfileBuilder({ iri: PROFILE_IRI });
+    builder.classProfile({
+      iri: "http://example.com/class-1",
+      controlledVocabularyAssignments: [{
+        iri: "http://example.com/assignment-1",
+        controlledVocabularyIri: "http://example.com/vocabulary",
+        usageExpectationIri: DSV_USAGE_EXPECTATION.may,
+        replacesIri: "http://example.com/assignment-0",
+      }],
+    });
+
+    const quads = new N3.Parser().parse(await dsvToRdf(builder.build(), {}));
+
+    const actual = Object.fromEntries(quads
+      .filter((quad) => quad.subject.value === "http://example.com/assignment-1")
+      .map((quad) => [quad.predicate.value, quad.object.value]));
+    expect(actual).toStrictEqual({
+      [RDF.type.value]: "https://w3id.org/dsv/cv#Assignment",
+      "https://w3id.org/dsv/cv#classProfile": "http://example.com/class-1",
+      "https://w3id.org/dsv/cv#controlledVocabulary": "http://example.com/vocabulary",
+      "https://w3id.org/dsv/cv#usageExpectation": "https://w3id.org/dsv/cv/usage-expectation#may",
+      "http://purl.org/dc/terms/replaces": "http://example.com/assignment-0",
+    });
   });
 
 });
