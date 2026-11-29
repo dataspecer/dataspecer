@@ -9,7 +9,8 @@ import {
 } from "@dataspecer/core-v2/semantic-model/operations";
 import { createDefaultSemanticModelProfileOperationFactory } from "@dataspecer/core-v2/semantic-model/profile/operations";
 import type { EntityRecord } from "@dataspecer/core/entity-model";
-import { createUndoOperation, createVersionOperation, generateOperationId, type Operation, type Transaction } from "@dataspecer/core/operation";
+import { createSetEntityOperation, createUndoOperation, createVersionOperation, generateOperationId, type Operation, type Transaction } from "@dataspecer/core/operation";
+import { DEFAULT_CONTROLLED_VOCABULARY, type ControlledVocabulary } from "@dataspecer/controlled-vocabulary-model";
 import { groupEventsByVersion } from "./ldes-model.ts";
 import { semanticModelToLightweightOwl } from "@dataspecer/lightweight-owl";
 import { createDefaultApplicationProfileBuilder } from "../semantic-model/default-dsv-model-builder.ts";
@@ -455,4 +456,55 @@ test("Each version of a class profile keeps its own controlled vocabulary assign
   const parsedStream = await rdfToLdes(await ldesToRdf(stream, {}));
 
   expect(parsedStream.events.map((item) => item.snapshot)).toStrictEqual(stream.events.map((item) => item.snapshot));
+});
+
+test.each([
+  ["the vocabulary is part of the initial models", true],
+  ["the models are replayed from an empty state", false],
+])("History references a controlled vocabulary by its catalog dataset IRI when %s.", (_, isInitial) => {
+  const vocabulary: ControlledVocabulary = { ...DEFAULT_CONTROLLED_VOCABULARY, id: "vocabulary-1" };
+  const catalogIri = "http://example.com/controlled-vocabulary-catalog/package";
+  const entities = [{
+    id: "class-1",
+    type: ["class-profile"],
+    iri: "Thing",
+    profiling: [],
+    controlledVocabularies: ["assignment-1"],
+    externalDocumentationUrl: null,
+    usageNote: {},
+    usageNoteFromProfiled: null,
+    name: {},
+    nameFromProfiled: null,
+    description: {},
+    descriptionFromProfiled: null,
+    tags: [],
+  }, {
+    id: "assignment-1",
+    type: ["controlled-vocabulary-assignment"],
+    iri: null,
+    classProfile: "class-1",
+    vocabulary: vocabulary.id,
+    qualifier: "must",
+    replaces: null,
+  }];
+
+  const stream = profileTransactionsToLdes({
+    streamIri: "http://example.com/model/ldes",
+    publishedModelIri: "http://example.com/model",
+    models: isInitial ? { "vocabulary-model": { [vocabulary.id]: vocabulary }, "profile": {} } : {},
+    baseIris: { "profile": "http://example.com/model#" },
+    publishedModelId: "profile",
+    transactions: [transaction("profile", entities.map((entity) => createSetEntityOperation(entity)))],
+    controlledVocabularies: { "vocabulary-model": { [vocabulary.id]: vocabulary } },
+    controlledVocabularyCatalogIris: new Map([[vocabulary.id, catalogIri]]),
+  });
+
+  const snapshot = stream.events[0]!.snapshot;
+  expect(snapshot).toMatchObject({
+    termProfile: {
+      controlledVocabularyAssignments: [{
+        controlledVocabularyIri: `${catalogIri}/dataset/vocabulary-1`,
+      }],
+    },
+  });
 });
