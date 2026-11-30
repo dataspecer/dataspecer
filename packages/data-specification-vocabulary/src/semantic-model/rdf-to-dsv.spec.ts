@@ -695,6 +695,7 @@ test("Round-trips every controlled vocabulary assignment usage expectation value
 test("Reads a controlled vocabulary assignment as its own IRI-identified resource, discovered via the assignment's backward edge to its class profile.", async () => {
   const inputRdf = `@prefix dct: <http://purl.org/dc/terms/>.
 @prefix dsv: <https://w3id.org/dsv#>.
+@prefix dsv-cv: <https://w3id.org/dsv/cv#>.
 @prefix prof: <http://www.w3.org/ns/dx/prof/>.
 
 <http://example.com/model> a prof:Profile, dsv:ApplicationProfile.
@@ -702,11 +703,11 @@ test("Reads a controlled vocabulary assignment as its own IRI-identified resourc
 <http://example.com/class-1> a dsv:TermProfile, dsv:ClassProfile;
     dct:isPartOf <http://example.com/model>.
 
-<http://example.com/assignment-1> a dsv:ControlledVocabularyAssignment;
-    dsv:classProfile <http://example.com/class-1>;
-    dsv:controlledVocabulary <http://vocab.example.com/scheme>;
-    dsv:usageExpectation <https://w3id.org/dsv/usage-expectation#must>;
-    dsv:replaces <http://example.com/assignment-0>.
+<http://example.com/assignment-1> a dsv-cv:Assignment;
+    dsv-cv:classProfile <http://example.com/class-1>;
+    dsv-cv:controlledVocabulary <http://vocab.example.com/scheme>;
+    dsv-cv:usageExpectation <https://w3id.org/dsv/cv/usage-expectation#must>;
+    dct:replaces <http://example.com/assignment-0>.
 `;
 
   const actualModels = await rdfToDsv(inputRdf);
@@ -714,7 +715,7 @@ test("Reads a controlled vocabulary assignment as its own IRI-identified resourc
   expect(assignments).toStrictEqual([{
     iri: "http://example.com/assignment-1",
     controlledVocabularyIri: "http://vocab.example.com/scheme",
-    usageExpectationIri: "https://w3id.org/dsv/usage-expectation#must",
+    usageExpectationIri: "https://w3id.org/dsv/cv/usage-expectation#must",
     replacesIri: "http://example.com/assignment-0",
   }]);
 });
@@ -722,6 +723,7 @@ test("Reads a controlled vocabulary assignment as its own IRI-identified resourc
 test("Warns and skips a controlled vocabulary assignment missing controlledVocabulary or usageExpectation.", async () => {
   const inputRdf = `@prefix dct: <http://purl.org/dc/terms/>.
 @prefix dsv: <https://w3id.org/dsv#>.
+@prefix dsv-cv: <https://w3id.org/dsv/cv#>.
 @prefix prof: <http://www.w3.org/ns/dx/prof/>.
 
 <http://example.com/model> a prof:Profile, dsv:ApplicationProfile.
@@ -729,13 +731,13 @@ test("Warns and skips a controlled vocabulary assignment missing controlledVocab
 <http://example.com/class-1> a dsv:TermProfile, dsv:ClassProfile;
     dct:isPartOf <http://example.com/model>.
 
-<http://example.com/missing-vocab> a dsv:ControlledVocabularyAssignment;
-    dsv:classProfile <http://example.com/class-1>;
-    dsv:usageExpectation <https://w3id.org/dsv/usage-expectation#must>.
+<http://example.com/missing-vocab> a dsv-cv:Assignment;
+    dsv-cv:classProfile <http://example.com/class-1>;
+    dsv-cv:usageExpectation <https://w3id.org/dsv/cv/usage-expectation#must>.
 
-<http://example.com/missing-expectation> a dsv:ControlledVocabularyAssignment;
-    dsv:classProfile <http://example.com/class-1>;
-    dsv:controlledVocabulary <http://vocab.example.com/scheme>.
+<http://example.com/missing-expectation> a dsv-cv:Assignment;
+    dsv-cv:classProfile <http://example.com/class-1>;
+    dsv-cv:controlledVocabulary <http://vocab.example.com/scheme>.
 `;
 
   const actualModels = await rdfToDsv(inputRdf);

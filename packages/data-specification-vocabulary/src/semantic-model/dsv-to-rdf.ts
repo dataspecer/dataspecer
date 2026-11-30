@@ -18,7 +18,7 @@ import {
 } from "./dsv-model.ts";
 
 import {
-  RDF, DSV, DCT, SKOS, DSV_CLASS_ROLE, DSV_MANDATORY_LEVEL, PROF,
+  RDF, DSV, DSV_CV, DSV_CV_PREFIX, DCT, SKOS, DSV_CLASS_ROLE, DSV_MANDATORY_LEVEL, PROF,
 } from "./vocabulary.ts";
 import { writeControlledVocabularyCatalogQuads, type ControlledVocabulary } from "@dataspecer/controlled-vocabulary-model";
 
@@ -65,22 +65,28 @@ export async function dsvToRdf(
       ...(configuration.prefixes || {}),
     },
   };
-  const embedsCatalog = !!(effectiveConfiguration.controlledVocabularies?.length && effectiveConfiguration.controlledVocabularyCatalogIri);
+  // The catalog is embedded only when there are vocabularies to put in it and an IRI to name it.
+  const catalog = effectiveConfiguration.controlledVocabularies?.length && effectiveConfiguration.controlledVocabularyCatalogIri
+    ? {
+      iri: effectiveConfiguration.controlledVocabularyCatalogIri,
+      vocabularies: effectiveConfiguration.controlledVocabularies,
+    }
+    : null;
+  const hasAssignments = model.classProfiles
+    .some(item => item.controlledVocabularyAssignments.length > 0);
   const prefixes = {
     ...(model.iri ? {"": model.iri} : {}),
     ...effectiveConfiguration.prefixes,
+    // Declared only when the model has controlled vocabulary assignments.
+    ...(hasAssignments ? { "dsv-cv": DSV_CV_PREFIX } : {}),
     // Only relevant (and only added) when a catalog is actually embedded -
     // an otherwise-unused prefix on every dsv.ttl would be noise.
-    ...(embedsCatalog ? { "dcat": "http://www.w3.org/ns/dcat#", "sh": "http://www.w3.org/ns/shacl#" } : {}),
+    ...(catalog ? { "dcat": "http://www.w3.org/ns/dcat#", "sh": "http://www.w3.org/ns/shacl#" } : {}),
   };
   const n3Writer = new N3.Writer({ prefixes });
-  (new DsvWriter(n3Writer, model)).writeConceptualModel();
-  if (embedsCatalog) {
-    writeControlledVocabularyCatalogQuads(
-      n3Writer,
-      effectiveConfiguration.controlledVocabularyCatalogIri!,
-      effectiveConfiguration.controlledVocabularies!,
-    );
+  (new DsvWriter(n3Writer, model, catalog?.iri)).writeConceptualModel();
+  if (catalog) {
+    writeControlledVocabularyCatalogQuads(n3Writer, catalog.iri, catalog.vocabularies);
   }
   // Convert to a string.
   return new Promise((resolve, reject) => n3Writer.end((error, result) => {
@@ -120,14 +126,23 @@ export class DsvWriter {
 
   private model: ApplicationProfile;
 
-  constructor(writer: N3.Writer, model: ApplicationProfile) {
+  /**
+   * IRI of the controlled vocabulary catalog embedded in the same document, if any.
+   */
+  private embeddedCatalogIri: string | undefined;
+
+  constructor(writer: N3.Writer, model: ApplicationProfile, embeddedCatalogIri?: string) {
     this.writer = writer;
     this.model = model;
+    this.embeddedCatalogIri = embeddedCatalogIri;
   }
 
   writeConceptualModel(): void {
     this.addType(this.model.iri, PROF.Profile);
     this.addType(this.model.iri, DSV.ApplicationProfile);
+    if (this.embeddedCatalogIri) {
+      this.addIri(this.model.iri, DSV.controlledVocabularies, this.embeddedCatalogIri);
+    }
     this.model.classProfiles
       .forEach(item => this.writeClassProfile(item));
     this.model.objectPropertyProfiles
@@ -176,11 +191,11 @@ export class DsvWriter {
    */
   private writeControlledVocabularyAssignments(profile: ClassProfile) {
     for (const assignment of profile.controlledVocabularyAssignments) {
-      this.addType(assignment.iri, DSV.ControlledVocabularyAssignment);
-      this.addIri(assignment.iri, DSV.classProfile, profile.iri);
-      this.addIri(assignment.iri, DSV.controlledVocabulary, assignment.controlledVocabularyIri);
-      this.addIri(assignment.iri, DSV.usageExpectation, assignment.usageExpectationIri);
-      this.addIri(assignment.iri, DSV.replaces, assignment.replacesIri);
+      this.addType(assignment.iri, DSV_CV.Assignment);
+      this.addIri(assignment.iri, DSV_CV.classProfile, profile.iri);
+      this.addIri(assignment.iri, DSV_CV.controlledVocabulary, assignment.controlledVocabularyIri);
+      this.addIri(assignment.iri, DSV_CV.usageExpectation, assignment.usageExpectationIri);
+      this.addIri(assignment.iri, DCT.replaces, assignment.replacesIri);
     }
   }
 

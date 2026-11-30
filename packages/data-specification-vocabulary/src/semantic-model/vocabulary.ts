@@ -30,6 +30,7 @@ const DCT_PREFIX = "http://purl.org/dc/terms/";
 export const DCT = {
   "Standard": IRI(DCT_PREFIX + "Standard"),
   "isPartOf": IRI(DCT_PREFIX + "isPartOf"),
+  "replaces": IRI(DCT_PREFIX + "replaces"),
 };
 
 const PROF_PREFIX = "http://www.w3.org/ns/dx/prof/";
@@ -79,13 +80,21 @@ export const DSV = {
   "classRole": IRI(DSV_PREFIX + "classRole"),
   "requirementLevel": IRI(DSV_PREFIX + "requirementLevel"),
   "externalDocumentation": IRI(DSV_PREFIX + "externalDocumentation"),
-  // Controlled vocabulary assignment - placeholders, not yet part of the
-  // published dsv namespace, to be swapped once agreed.
-  "ControlledVocabularyAssignment": IRI(DSV_PREFIX + "ControlledVocabularyAssignment"),
-  "classProfile": IRI(DSV_PREFIX + "classProfile"),
-  "controlledVocabulary": IRI(DSV_PREFIX + "controlledVocabulary"),
-  "usageExpectation": IRI(DSV_PREFIX + "usageExpectation"),
-  "replaces": IRI(DSV_PREFIX + "replaces"),
+  // Links an application profile to its controlled vocabulary catalog.
+  // Not part of the published dsv namespace.
+  "controlledVocabularies": IRI(DSV_PREFIX + "controlledVocabularies"),
+};
+
+export const DSV_CV_PREFIX = "https://w3id.org/dsv/cv#";
+
+/**
+ * DSV extension for controlled vocabularies.
+ */
+export const DSV_CV = {
+  "Assignment": IRI(DSV_CV_PREFIX + "Assignment"),
+  "classProfile": IRI(DSV_CV_PREFIX + "classProfile"),
+  "controlledVocabulary": IRI(DSV_CV_PREFIX + "controlledVocabulary"),
+  "usageExpectation": IRI(DSV_CV_PREFIX + "usageExpectation"),
 };
 
 export const DSV_CLASS_ROLE = {
@@ -100,14 +109,13 @@ export const DSV_MANDATORY_LEVEL = {
 };
 
 /**
- * The four usage expectation individuals, placeholders - not yet part of the
- * published dsv namespace, to be swapped once agreed.
+ * The four usage expectation individuals.
  */
 export const DSV_USAGE_EXPECTATION: Record<Qualifier, string> = {
-  "must": "https://w3id.org/dsv/usage-expectation#must",
-  "at-least-one": "https://w3id.org/dsv/usage-expectation#at-least-1",
-  "recommended": "https://w3id.org/dsv/usage-expectation#recommended",
-  "may": "https://w3id.org/dsv/usage-expectation#may",
+  "must": "https://w3id.org/dsv/cv/usage-expectation#must",
+  "at-least-one": "https://w3id.org/dsv/cv/usage-expectation#at-least-1",
+  "recommended": "https://w3id.org/dsv/cv/usage-expectation#recommended",
+  "may": "https://w3id.org/dsv/cv/usage-expectation#may",
 };
 
 const DSV_USAGE_EXPECTATION_REVERSE: Record<string, Qualifier> =
