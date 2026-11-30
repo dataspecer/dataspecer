@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { SetDataPsmLabelAndDescription } from "../../../operations/set-data-psm-label-and-description";
 import { SetPimLabelAndDescription } from "../../../operations/set-pim-label-and-description";
 import { DialogAppProviderContext } from "../../dialog-app-provider";
+import { useIsSemanticEntityEditable } from "../../../hooks/use-is-semantic-entity-editable";
 
 interface Properties {
     label: LanguageString,
@@ -28,6 +29,7 @@ interface Properties {
  */
 export const InDifferentLanguages: React.FC<Properties> = memo(({label, description, resourceType, iri}) => {
     const store = useFederatedObservableStore();
+    const semanticEntityEditable = useIsSemanticEntityEditable(iri);
     const {updateLabels} = React.useContext(DialogAppProviderContext);
     const {t} = useTranslation("detail");
 
@@ -110,7 +112,7 @@ export const InDifferentLanguages: React.FC<Properties> = memo(({label, descript
         </Typography>
         }
 
-        {resource && <Button
+        {resource && (resourceType !== "pim" || semanticEntityEditable) && <Button
             sx={{ml: "auto", mt: 1}}
             style={{display: "block"}}
             variant="contained"

@@ -1,3 +1,5 @@
+import type { ModelIdentifier } from "@dataspecer/core/model";
+import type { EntityRecord } from "@dataspecer/core/entity-model";
 import type { AllConfiguration } from "../all-configuration.ts";
 import type { Configuration, ConfigurationChain } from "@dataspecer/core/configuration";
 import { Package } from "@dataspecer/core-v2/project";
@@ -36,6 +38,16 @@ export type DataSpecification = Package & {
   userPreferences: Configuration;
 
   configurationChain: ConfigurationChain<AllConfiguration>;
+
+  /**
+   * Aggregated semantic model of the given data specification.
+   */
+  semanticModel?: EntityRecord;
+
+  /**
+   * Effective concepts of project packages, keyed by package/specification identifier.
+   */
+  projectSemanticModels?: Record<ModelIdentifier, EntityRecord>;
 };
 
 export type DataSpecificationStructure = {

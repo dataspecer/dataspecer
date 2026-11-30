@@ -1,4 +1,4 @@
-import { isSemanticModelClass, SemanticModelClass, SemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
+import { isSemanticModelClass, SemanticModelClass } from "@dataspecer/core-v2/semantic-model/concepts";
 import { StoreContext, useFederatedObservableStore } from "@dataspecer/federated-observable-store-react/store";
 import { Alert, Box, Button, DialogActions, DialogContent, DialogTitle, Grid, ListItem, Typography } from "@mui/material";
 import React, { memo } from "react";
@@ -8,7 +8,7 @@ import { useAsyncMemo } from "../../../hooks/use-async-memo";
 import { useDataPsmAndInterpretedPim } from "../../../hooks/use-data-psm-and-interpreted-pim";
 import { useNewFederatedObservableStoreFromSemanticEntities } from "../../../hooks/use-new-federated-observable-store-from-semantic-entities";
 import { ReplaceAlongInheritance } from "../../../operations/replace-along-inheritance";
-import { ExternalEntityWrapped } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import { ExternalSemanticEntity } from "@dataspecer/specification/hierarchical-semantic-aggregator";
 import { isAncestorOf } from "../../../utils/is-ancestor-of";
 import { ConfigurationContext } from "../../App";
 import { PimClassDetailDialog } from "../../detail/pim-class-detail-dialog";
@@ -37,8 +37,7 @@ export const ReplaceAlongInheritanceDialog = dialog<{
     const {operationContext, semanticModelAggregator} = React.useContext(ConfigurationContext);
     const [fullInheritance] = useAsyncMemo(async () => cimIri ? await semanticModelAggregator.getHierarchyForLookup(pimResource.id) : null, [cimIri]);
 
-    const fullInheritanceEntities = React.useMemo(() => fullInheritance?.map(entity => entity.aggregatedEntity as SemanticModelEntity), [fullInheritance]);
-    const previewStore = useNewFederatedObservableStoreFromSemanticEntities(fullInheritanceEntities);
+    const previewStore = useNewFederatedObservableStoreFromSemanticEntities(fullInheritance);
 
     const PimClassDetail = useDialog(PimClassDetailDialog);
 
@@ -49,25 +48,24 @@ export const ReplaceAlongInheritanceDialog = dialog<{
 
         const middleClassIri = semanticEntityId;
 
-        const ancestors: ExternalEntityWrapped<SemanticModelClass>[] = [];
-        const descendants: ExternalEntityWrapped<SemanticModelClass>[] = [];
+        const ancestors: ExternalSemanticEntity<SemanticModelClass>[] = [];
+        const descendants: ExternalSemanticEntity<SemanticModelClass>[] = [];
 
-        const unwrappedFullInheritance = fullInheritance.map((entity) => entity.aggregatedEntity);
-        const resources = fullInheritance.filter(((entity) => isSemanticModelClass(entity.aggregatedEntity)) as (entity) => entity is ExternalEntityWrapped<SemanticModelEntity>);
+        const resources = fullInheritance.filter((entity): entity is ExternalSemanticEntity<SemanticModelClass> => isSemanticModelClass(entity));
         for (const resource of resources) {
-            if (isAncestorOf(unwrappedFullInheritance, middleClassIri, resource.aggregatedEntity.id)) {
-                descendants.push(resource as ExternalEntityWrapped<SemanticModelClass>);
-            } else if (isAncestorOf(unwrappedFullInheritance, resource.aggregatedEntity.id, middleClassIri)) {
-                ancestors.push(resource as ExternalEntityWrapped<SemanticModelClass>);
+            if (isAncestorOf(fullInheritance, middleClassIri, resource.id)) {
+                descendants.push(resource as ExternalSemanticEntity<SemanticModelClass>);
+            } else if (isAncestorOf(fullInheritance, resource.id, middleClassIri)) {
+                ancestors.push(resource as ExternalSemanticEntity<SemanticModelClass>);
             }
         }
 
         return [ancestors, descendants];
-    }, [fullInheritance, semanticEntityId], [[],[]]) as [[ExternalEntityWrapped<SemanticModelClass>[], ExternalEntityWrapped<SemanticModelClass>[]], boolean];
+    }, [fullInheritance, semanticEntityId], [[],[]]) as [[ExternalSemanticEntity<SemanticModelClass>[], ExternalSemanticEntity<SemanticModelClass>[]], boolean];
 
     console.log(ancestors, descendants);
 
-    const onSelected = async (selectedResource: ExternalEntityWrapped<SemanticModelClass>, isMoreGeneral: boolean) => {
+    const onSelected = async (selectedResource: ExternalSemanticEntity<SemanticModelClass>, isMoreGeneral: boolean) => {
         if (!fullInheritance) {
             return;
         }
@@ -76,7 +74,7 @@ export const ReplaceAlongInheritanceDialog = dialog<{
 
         const replaceOperation = new ReplaceAlongInheritance(
             dataPsmClassIri,
-            resource.aggregatedEntity.id,
+            resource.id,
         );
         replaceOperation.setContext(operationContext);
         replaceOperation.setSemanticStore(semanticModelAggregator);
@@ -101,7 +99,7 @@ export const ReplaceAlongInheritanceDialog = dialog<{
                             {ancestors.map(resource => <Item
                                 semanticModelClass={resource}
                                 onClick={() => onSelected(resource, true)}
-                                onInfo={() => PimClassDetail.open({iri: resource.aggregatedEntity.id})}
+                                onInfo={() => PimClassDetail.open({iri: resource.id})}
                             />)}
                             {ancestors.length === 0 &&
                                 <ListItem disabled>
@@ -119,7 +117,7 @@ export const ReplaceAlongInheritanceDialog = dialog<{
                             {descendants.map(resource => <Item
                                 semanticModelClass={resource}
                                 onClick={() => onSelected(resource, false)}
-                                onInfo={() => PimClassDetail.open({iri: resource.aggregatedEntity.id})}
+                                onInfo={() => PimClassDetail.open({iri: resource.id})}
                             />)}
                             {descendants.length === 0 &&
                                 <ListItem disabled>

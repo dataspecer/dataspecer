@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { LOCAL_PACKAGE, LOCAL_SEMANTIC_MODEL } from "@dataspecer/core-v2/model/known-models";
+import { PROJECT_MODEL_MODEL_ENTITY, type PackageEntity } from "@dataspecer/core/project-model";
+import { createSetEntityOperation, createUpdateEntityOperation } from "@dataspecer/core/operation";
+import { getDataSpecificationWithModels } from "../specification/adapter.ts";
+import { LOCAL_PACKAGE, LOCAL_SEMANTIC_MODEL, V1 } from "@dataspecer/core-v2/model/known-models";
 import { SEMANTIC_MODEL_CLASS, type CachedSubgraph, type SemanticModelClass } from "@dataspecer/core-v2/semantic-model/concepts";
 import { SEMANTIC_MODEL_CLASS_PROFILE, type SemanticModelClassProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
 import type { Entity, EntityChange, EntityRecord } from "@dataspecer/core/entity-model";
 import type { ApplicationProfileHierarchyEntity, ModelHierarchyEntity, SpecificationHierarchyEntity, VocabularyHierarchyEntity } from "@dataspecer/model-hierarchy";
-import { build } from "./semantic-model-aggregator-builder.ts";
+import { aggregate, build, buildForEditing } from "./semantic-model-aggregator-builder.ts";
 import * as cimAdapter from "./cim-adapter.ts";
 
 function vocabulary(id: string): VocabularyHierarchyEntity {
@@ -48,6 +51,103 @@ function semanticModel(id: string, entities: Entity[] = []): EntityRecord {
 }
 
 describe("aggregation from hierarchy entities", () => {
+  it("keeps live IRIs and inherited provenance equal to a fresh snapshot after metadata changes", () => {
+    const hierarchy: EntityRecord<ModelHierarchyEntity> = {
+      project: specification("project", [], "profile"),
+      profile: profile("profile", ["source-model"]), "source-model": vocabulary("source-model"),
+    };
+    const models: Record<string, EntityRecord> = {
+      profile: semanticModel("profile", [{ ...classProfile("selected", "source"), iri: "Selected" } as SemanticModelClassProfile]),
+      "source-model": semanticModel("source-model", [{ ...semanticClass("source"), iri: "Source" } as SemanticModelClass]),
+    };
+    const listeners: ((changes: Record<string, EntityChange[]>) => void)[] = [];
+    const view = build("project", hierarchy, models, listener => {
+      listeners.push(listener);
+      return () => {};
+    });
+    const notify = vi.fn();
+    view.subscribeToChanges(notify);
+    for (const modelId of ["source-model", "profile"]) {
+      for (const baseIri of ["https://first.example/", "https://second.example/", ""]) {
+        const previous = models[modelId]![modelId]!;
+        const next = { ...previous, baseIri };
+        models[modelId] = { ...models[modelId], [modelId]: next };
+        listeners.forEach(listener => listener({ [modelId]: [{ previous, next }] }));
+        expect(view.getAggregatedEntities()).toEqual(aggregate("project", hierarchy, models));
+        expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ selected: expect.anything() }), []);
+      }
+    }
+  });
+
+  it.each(["source-model", "profile"])("uses the final state when %s deletes and recreates an entity in one batch", modelId => {
+    const hierarchy: EntityRecord<ModelHierarchyEntity> = {
+      project: specification("project", [], "profile"),
+      profile: profile("profile", ["source-model"]), "source-model": vocabulary("source-model"),
+    };
+    const models: Record<string, EntityRecord> = {
+      profile: semanticModel("profile", [classProfile("selected", "source")]),
+      "source-model": semanticModel("source-model", [semanticClass("source")]),
+    };
+    const listeners: ((changes: Record<string, EntityChange[]>) => void)[] = [];
+    const view = build("project", hierarchy, models, listener => {
+      listeners.push(listener);
+      return () => {};
+    });
+    const id = modelId === "profile" ? "selected" : "source";
+    const previous = models[modelId]![id]!;
+    const next = { ...previous, name: { en: "Recreated" } };
+    models[modelId] = { ...models[modelId], [id]: next };
+    listeners.forEach(listener => listener({ [modelId]: [{ previous, next: null }, { previous: null, next }] }));
+    expect(view.getAggregatedEntities()).toEqual(aggregate("project", hierarchy, models));
+    expect(view.getLocalEntity("selected")).not.toBeNull();
+
+    delete models[modelId]![id];
+    listeners.forEach(listener => listener({ [modelId]: [{ previous: next, next: previous }, { previous, next: null }] }));
+    expect(view.getAggregatedEntities()).toEqual(aggregate("project", hierarchy, models));
+  });
+
+  it("keeps merge precedence stable when a colliding entity is deleted and restored", () => {
+    const hierarchy: EntityRecord<ModelHierarchyEntity> = {
+      project: specification("project", ["first", "second"]), first: vocabulary("first"), second: vocabulary("second"),
+    };
+    const first = { ...semanticClass("shared"), name: { en: "First" } };
+    const second = { ...semanticClass("shared"), name: { en: "Second" } };
+    const models = { first: { shared: first }, second: { shared: second } };
+    const listeners: ((changes: Record<string, EntityChange[]>) => void)[] = [];
+    const view = build("project", hierarchy, models, listener => {
+      listeners.push(listener);
+      return () => {};
+    });
+    listeners.forEach(listener => listener({ first: [{ previous: first, next: null }] }));
+    expect(view.getLocalEntity("shared")).toMatchObject({ name: second.name });
+    listeners.forEach(listener => listener({ first: [{ previous: null, next: first }] }));
+    expect(view.getAggregatedEntities()).toEqual(aggregate("project", hierarchy, models));
+    expect(view.getLocalEntity("shared")).toMatchObject({ name: first.name });
+  });
+
+  it("returns the same inherited values and provenance as the editor through a snapshot", () => {
+    const hierarchy: EntityRecord<ModelHierarchyEntity> = {
+      project: specification("project", [], "profile"),
+      profile: profile("profile", ["source"]), source: vocabulary("source"),
+    };
+    const models = {
+      profile: semanticModel("profile", [classProfile("selected", "source")]),
+      source: { source: semanticClass("source") },
+    };
+    const before = structuredClone(models);
+    const entities = aggregate("project", hierarchy, models);
+    const editor = buildForEditing("project", hierarchy, models, undefined, vi.fn());
+
+    expect(entities).toEqual(editor.getAggregatedEntities());
+    expect(entities.selected).toMatchObject({
+      name: { en: "source" },
+      sources: [{ id: "source" }],
+    });
+    expect(entities.selected).not.toHaveProperty("aggregatedEntity");
+    expect(JSON.parse(JSON.stringify(entities))).toEqual(entities);
+    expect(models).toEqual(before);
+  });
+
   it("selects vocabulary roots from a specification, independent of record order", async () => {
     const source = semanticClass("source");
     const other = semanticClass("other");
@@ -60,7 +160,8 @@ describe("aggregation from hierarchy entities", () => {
 
     expect(Object.keys(build("another", hierarchy, { second: { other } }).getAggregatedEntities())).toEqual(["other"]);
     expect(Object.keys(aggregator.getAggregatedEntities())).toEqual(["source", "other"]);
-    expect((await aggregator.search("")).map((entity) => entity.aggregatedEntity.id)).toEqual(["source", "other"]);
+    expect(aggregator.getLocalEntity("source")).toMatchObject({ conceptIris: [source.iri] });
+    expect((await buildForEditing("project", hierarchy, { first: { source }, second: { other } }, undefined, vi.fn()).search("")).map((entity) => entity.id)).toEqual(["source", "other"]);
   });
 
   it("exposes only the profile by default and includes all sources with forced pass-through", () => {
@@ -74,7 +175,7 @@ describe("aggregation from hierarchy entities", () => {
     };
     const before = structuredClone(hierarchy);
     expect(Object.keys(build("project", hierarchy, models).getAggregatedEntities())).toEqual(["selected"]);
-    expect(Object.keys(build("project", hierarchy, models, undefined, undefined, { forcePassThrough: true }).getAggregatedEntities()))
+    expect(Object.keys(build("project", hierarchy, models, undefined, { forcePassThrough: true }).getAggregatedEntities()))
       .toEqual(["selected", "local", "source"]);
     expect(hierarchy).toEqual(before);
   });
@@ -87,7 +188,7 @@ describe("aggregation from hierarchy entities", () => {
     };
     const models = Object.fromEntries(["local", "nested-local", "external", "deep"].map(id => [id, { [id]: semanticClass(id) }]));
     expect(Object.keys(build("project", hierarchy, models).getAggregatedEntities())).toEqual(["local"]);
-    expect(Object.keys(build("project", hierarchy, models, undefined, undefined, { forcePassThrough: true }).getAggregatedEntities()))
+    expect(Object.keys(build("project", hierarchy, models, undefined, { forcePassThrough: true }).getAggregatedEntities()))
       .toEqual(["local", "nested-local", "deep", "external"]);
   });
 
@@ -109,17 +210,22 @@ describe("aggregation from hierarchy entities", () => {
       listeners.push(listener);
       return () => {};
     });
+    const notify = vi.fn();
+    aggregator.subscribeToChanges(notify);
     expect(Object.keys(aggregator.getAggregatedEntities()).sort()).toEqual(["selected-local", "selected-profile", "selected-source"]);
-    expect(aggregator.getLocalEntity("selected-profile")?.aggregatedEntity).toMatchObject({ name: { en: "source" } });
-    expect(aggregator.getLocalEntity("selected-local")?.aggregatedEntity).toMatchObject({ name: { en: "local" } });
+    expect(aggregator.getLocalEntity("selected-profile")).toMatchObject({ name: { en: "source" } });
+    expect(aggregator.getLocalEntity("selected-local")).toMatchObject({ name: { en: "local" } });
     expect(listeners).toHaveLength(4);
     expect(Object.keys(build("nested", hierarchy, models).getAggregatedEntities())).toEqual(["inner-class"]);
     const changed = { ...source, name: { en: "Updated" } };
     for (const listener of listeners) {
       listener({ external: [{ previous: source, next: changed }] });
     }
-    expect(aggregator.getLocalEntity("selected-profile")?.aggregatedEntity).toMatchObject({ name: { en: "Updated" } });
-    expect(aggregator.getLocalEntity("selected-source")?.aggregatedEntity).toMatchObject({ name: { en: "Updated" } });
+    expect(aggregator.getLocalEntity("selected-profile")).toMatchObject({ name: { en: "Updated" } });
+    expect(aggregator.getLocalEntity("selected-source")).toMatchObject({ name: { en: "Updated" } });
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({
+      "selected-profile": expect.objectContaining({ name: { en: "Updated" } }),
+    }), []);
   });
 
   it("keeps permission to modify separate from permission to add", async () => {
@@ -129,14 +235,14 @@ describe("aggregation from hierarchy entities", () => {
     };
     const models = { profile: semanticModel("profile"), source: { source: semanticClass("source") } };
     const executeOperation = vi.fn();
-    const aggregator = build("project", hierarchy, models, undefined, executeOperation, { canAddEntities: false, canModify: true });
+    const aggregator = buildForEditing("project", hierarchy, models, undefined, executeOperation, { canAddEntities: false, canModify: true });
     const operation = { id: "operation", type: "test-operation" };
 
     aggregator.execOperation(operation);
     expect(executeOperation).toHaveBeenCalledWith("profile", operation);
     expect(await aggregator.search("source")).toEqual([]);
 
-    const readOnly = build("project", hierarchy, models, undefined, executeOperation, { canAddEntities: true, canModify: false });
+    const readOnly = buildForEditing("project", hierarchy, models, undefined, executeOperation, { canAddEntities: true, canModify: false });
     expect(() => readOnly.execOperation(operation)).toThrow("Modifying entities is not allowed");
     expect(await readOnly.search("source")).toEqual([]);
     expect(executeOperation).toHaveBeenCalledTimes(1);
@@ -153,19 +259,44 @@ describe("aggregation from hierarchy entities", () => {
       source: { source: semanticClass("source") },
     };
     const executeOperation = vi.fn();
-    const aggregator = build("project", hierarchy, models, undefined, executeOperation);
-    const results = (await aggregator.search("")).filter(entity => entity.aggregatedEntity.id === "inner-class");
+    const aggregator = buildForEditing("project", hierarchy, models, undefined, executeOperation);
+    const results = (await aggregator.search("")).filter(entity => entity.id === "inner-class");
     expect(results).toHaveLength(1);
-    aggregator.externalEntityToLocalForSearch(results[0]!);
+    expect(results[0]!.action).toMatchObject({
+      type: "create-profile", targetModelId: "outer",
+      source: { id: "inner-class", type: expect.arrayContaining([SEMANTIC_MODEL_CLASS_PROFILE]), action: { type: "reuse" } },
+    });
+    aggregator.selectSearchResult(results[0]!);
     expect(executeOperation).toHaveBeenCalledTimes(1);
     expect(executeOperation).toHaveBeenCalledWith("outer", expect.objectContaining({
       entity: expect.objectContaining({ profiling: ["inner-class"] }),
     }));
 
-    const nested = build("nested", hierarchy, models, undefined, executeOperation);
+    const nested = buildForEditing("nested", hierarchy, models, undefined, executeOperation);
     const operation = { id: "operation", type: "test-operation" };
     nested.execOperation(operation);
     expect(executeOperation).toHaveBeenLastCalledWith("inner", operation);
+  });
+
+  it("distinguishes an upstream profile from the class it profiles when preventing duplicates", async () => {
+    const hierarchy: EntityRecord<ModelHierarchyEntity> = {
+      project: specification("project", [], "outer", ["nested"]),
+      nested: specification("nested", ["source"], "inner"),
+      outer: profile("outer", ["nested"]), inner: profile("inner", ["source"], "nested"), source: vocabulary("source"),
+    };
+    const models = {
+      outer: semanticModel("outer", [classProfile("local", "inner-class")]),
+      inner: semanticModel("inner", [classProfile("inner-class", "source")]),
+      source: { source: semanticClass("source") },
+    };
+    const executeOperation = vi.fn();
+    const aggregator = buildForEditing("project", hierarchy, models, undefined, executeOperation, { canAddDuplicateProfiles: false });
+    const sources = (await aggregator.search("")).filter(entity => entity.action.type === "create-profile");
+    expect(sources.map(entity => entity.id)).toEqual(["source"]);
+    aggregator.selectSearchResult(sources[0]!);
+    expect(executeOperation).toHaveBeenCalledWith("outer", expect.objectContaining({
+      entity: expect.objectContaining({ profiling: ["source"] }),
+    }));
   });
 
   it("forwards external cache writes when adding a root profile", async () => {
@@ -198,14 +329,19 @@ describe("aggregation from hierarchy entities", () => {
           }
         }
       });
-      const aggregator = build("project", hierarchy, models, listener => {
+      const aggregator = buildForEditing("project", hierarchy, models, listener => {
         listeners.push(listener);
         return () => {};
       }, executeOperation);
       const results = await aggregator.search("source");
       expect(results).toHaveLength(1);
-      aggregator.externalEntityToLocalForSearch(results[0]!);
+      expect(results[0]!.action).toMatchObject({
+        type: "create-profile", source: { action: { type: "load-external-entity" } },
+      });
+      aggregator.selectSearchResult(results[0]!);
       expect(executeOperation.mock.calls.map(([modelId]) => modelId)).toEqual(["cache", "profile"]);
+      expect(executeOperation.mock.calls[0]![1].entity).toEqual(source);
+      expect(() => JSON.stringify(executeOperation.mock.calls)).not.toThrow();
       expect(executeOperation).toHaveBeenLastCalledWith("profile", expect.objectContaining({
         entity: expect.objectContaining({ profiling: ["source"] }),
       }));
@@ -249,7 +385,7 @@ describe("aggregation from hierarchy entities", () => {
     const subscribe = vi.fn(() => () => {});
     const aggregator = build("project", hierarchy, {
       outer: semanticModel("outer"), first: semanticModel("first"), second: semanticModel("second"), source: { source: semanticClass("source") },
-    }, subscribe, undefined, { forcePassThrough: true });
+    }, subscribe, { forcePassThrough: true });
     expect(Object.keys(aggregator.getAggregatedEntities())).toEqual(["source"]);
     expect(subscribe).toHaveBeenCalledTimes(4);
   });
@@ -259,5 +395,62 @@ describe("aggregation from hierarchy entities", () => {
     expect(build("project", {
       project: specification("project", [], "profile"), profile: profile("profile", []),
     }, { profile: semanticModel("profile") }).getAggregatedEntities()).toEqual({});
+  });
+});
+
+
+describe("editor application profile permissions", () => {
+  it.each([
+    { canModify: false, canAddEntities: false, canAddDuplicateProfiles: false, expectedSources: [] },
+    { canModify: true, canAddEntities: false, canAddDuplicateProfiles: false, expectedSources: [] },
+    { canModify: true, canAddEntities: true, canAddDuplicateProfiles: false, expectedSources: ["unused"] },
+    { canModify: true, canAddEntities: true, canAddDuplicateProfiles: true, expectedSources: ["source", "unused"] },
+  ].flatMap(options => [false, true].map(forcePassThrough => ({ ...options, forcePassThrough }))))("passes permissions through the specification adapter: %j", async ({ expectedSources, ...options }) => {
+    const project: PackageEntity = { id: "project", type: [PROJECT_MODEL_MODEL_ENTITY], modelType: LOCAL_PACKAGE,
+      projectId: "project", subModels: ["profile", "vocabulary", "structure"], reusedProjects: [], label: {}, description: {} };
+    const models: Record<string, EntityRecord> = {
+      _project_model: {
+        project,
+        ...Object.fromEntries([["profile", LOCAL_SEMANTIC_MODEL], ["vocabulary", LOCAL_SEMANTIC_MODEL], ["structure", V1.PSM]]
+          .map(([id, modelType]) => [id!, { id: id!, type: [PROJECT_MODEL_MODEL_ENTITY], modelType, projectId: "project", label: {}, description: {} }])),
+      },
+      project: { project: { id: "project", type: [] } },
+      profile: semanticModel("profile", [classProfile("local", "source")]),
+      vocabulary: semanticModel("vocabulary", [semanticClass("source"), semanticClass("unused")]),
+      structure: { structure: { id: "structure", type: [] } },
+    };
+    const dispatch = vi.fn();
+    const listeners: ((changes: Record<string, EntityChange[]>) => void)[] = [];
+    const { store, semanticModelAggregator, projectSemanticModels, dataSpecifications } = getDataSpecificationWithModels("project", models, listener => {
+      listeners.push(listener);
+      return () => {};
+    }, dispatch, vi.fn(), options);
+    expect(Object.keys(projectSemanticModels)).toEqual(["project"]);
+    expect(projectSemanticModels.project).toBe(semanticModelAggregator.getAggregatedEntities());
+    expect(dataSpecifications.project!.semanticModel).toBe(projectSemanticModels.project);
+    expect(store.getSchemaForResource("local")).toBe("profile");
+    expect(semanticModelAggregator.canModifyEntity("local")).toBe(options.canModify);
+    expect(semanticModelAggregator.canModifyEntity("source")).toBe(false);
+    const results = await semanticModelAggregator.search("");
+    expect(results.filter(entity => entity.action.type === "create-profile").map(entity => entity.id)).toEqual(expectedSources);
+    const modify = () => store.applyOperation("profile", createUpdateEntityOperation("local", { name: { en: "Changed" } }));
+    if (options.canModify) {
+      expect(modify).not.toThrow();
+    } else {
+      expect(modify).toThrow("Modifying entities is not allowed");
+    }
+    const structuralOperation = createUpdateEntityOperation("structure", { dataPsmHumanLabel: { en: "Structure label" } });
+    store.applyOperation("structure", structuralOperation);
+    expect(dispatch).toHaveBeenLastCalledWith([{ modelId: "structure", operation: structuralOperation }]);
+
+    const added = classProfile("added", "unused");
+    listeners.forEach(listener => listener({ profile: [{ previous: null, next: added }] }));
+    expect(store.getSchemaForResource("added")).toBe("profile");
+    expect(store.readResource("added")).toMatchObject({ name: { en: "unused" } });
+    if (options.canModify && options.canAddEntities && !options.canAddDuplicateProfiles) {
+      expect(() => store.applyOperation("profile", createSetEntityOperation(classProfile("duplicate", "unused")))).toThrow("already exists");
+    }
+    listeners.forEach(listener => listener({ profile: [{ previous: added, next: null }] }));
+    expect(store.readResource("added")).toBeNull();
   });
 });

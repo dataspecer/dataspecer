@@ -18,6 +18,7 @@ import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { InfoHelp } from "../../../../components/info-help";
 import { useDataPsmAndInterpretedPim } from "../../../hooks/use-data-psm-and-interpreted-pim";
+import { useIsSemanticEntityEditable } from "../../../hooks/use-is-semantic-entity-editable";
 import { CardContent } from "../../../mui-overrides";
 import { SetCardinality, SetCardinalityPsm } from "../../../operations/set-cardinality";
 import { SetDataPsmDatatype } from "../../../operations/set-data-psm-datatype";
@@ -65,7 +66,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
     const controlledVocabularyAssignmentIds = getControlledVocabularyAssignmentIds(pimResource);
 
     const readOnly = false;
-    const pimReadOnly = false;
+    const pimReadOnly = !useIsSemanticEntityEditable(pimResource?.id);
 
     const [technicalLabel, setTechnicalLabel] = useState<string>("");
     const [regex, setRegex] = useState<string>("");
@@ -132,7 +133,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
         isAttribute &&
         (resource.dataPsmDatatype !== getIriFromDatatypeSelectorValue(datatype) ||
         (
-            isLanguageStringDatatype &&
+            !pimReadOnly && isLanguageStringDatatype &&
             new Set(semanticRelationshipEnd.languageStringRequiredLanguages ?? []).symmetricDifference(new Set(datatypeLangsArray)).size > 0
         )
         ),
@@ -140,11 +141,11 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
             if (resource) {
                 await store.executeComplexOperation(new SetDataPsmDatatype(resource.iri as string, getIriFromDatatypeSelectorValue(datatype)));
                 // Todo: let user choose where to set the datatype
-                if (pimResource) {
+                if (pimResource && !pimReadOnly) {
                     await store.executeComplexOperation(new SetPimDatatype(pimResource.id as string, getIriFromDatatypeSelectorValue(datatype), datatypeLangsArray));
                 }
             }
-        }, [resource, store, datatype, pimResource, datatypeLangsArray]),
+        }, [resource, store, datatype, pimResource, datatypeLangsArray, pimReadOnly]),
     );
 
     // region json key value for lang string
@@ -203,7 +204,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
 
     const normalizedRegex = regex === "" ? null : regex;
     useSaveHandler(
-        ((isStringDatatype || isClass) && isInterpreted) && normalizedRegex !== currentRegex,
+        !pimReadOnly && ((isStringDatatype || isClass) && isInterpreted) && normalizedRegex !== currentRegex,
         useCallback(async () => {
             await store.executeComplexOperation(new SetRegex(pimResource?.id as string, normalizedRegex));
         }, [normalizedRegex, pimResource?.id, store])
@@ -211,7 +212,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
 
     const normalizedExamples = examples === null || examples.length === 0 ? null : examples;
     useSaveHandler(
-        ((isStringDatatype || isClass) && isInterpreted) && !deepEqual(normalizedExamples, currentExamples),
+        !pimReadOnly && ((isStringDatatype || isClass) && isInterpreted) && !deepEqual(normalizedExamples, currentExamples),
         useCallback(async () => {
             await store.executeComplexOperation(new SetExample(pimResource?.id as string, normalizedExamples));
         }, [normalizedExamples, pimResource?.id, store])
@@ -243,7 +244,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
     const saveCardinalityPsm =
         async () => (isAttribute || isAssociationEnd || isContainer) && resource && await store.executeComplexOperation(new SetCardinalityPsm(resource.iri as string, psmCardinality));
 
-    useSaveHandler(usesSemanticCardinality && !deepEqual(semanticCardinality, cardinalityFromPim(semanticRelationshipEnd)), saveCardinalityPim);
+    useSaveHandler(!pimReadOnly && usesSemanticCardinality && !deepEqual(semanticCardinality, cardinalityFromPim(semanticRelationshipEnd)), saveCardinalityPim);
     useSaveHandler((isAttribute || isAssociationEnd || isContainer) && !deepEqual(psmCardinality, storedPsmCardinality), saveCardinalityPsm);
 
     // region xml is attribute
@@ -420,6 +421,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                     <TextField
                         margin="dense"
                         label="Required languages"
+                        disabled={pimReadOnly}
                         fullWidth
                         variant="filled"
                         value={datatypeLangsText}
@@ -516,7 +518,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
         {(!isClass || (isClass && instancesHaveIdentity !== "NEVER")) &&
          <>
             {(isStringDatatype || isClass) &&
-                <RegexField disabled={readOnly} value={regex} onChange={setRegex} forIri={isClass} />
+                <RegexField disabled={pimReadOnly} value={regex} onChange={setRegex} forIri={isClass} />
             }
 
             {(isAttribute || isAssociationEnd) &&

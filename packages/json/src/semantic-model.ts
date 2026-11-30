@@ -1,9 +1,6 @@
-import type { LocalEntityWrapped } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import type { ModelIdentifier } from "@dataspecer/core/model";
+import type { EntityRecord } from "@dataspecer/core/entity-model";
 import type { DataSpecification } from "@dataspecer/core/data-specification/model";
-
-interface AggregatedEntities {
-  getAggregatedEntities(): Record<string, LocalEntityWrapped>;
-}
 
 /**
  * Semantic models attached to the specification by the caller of the
@@ -13,13 +10,13 @@ interface WithSemanticModels {
   /**
    * Semantic model of the specification itself.
    */
-  semanticModel?: AggregatedEntities;
+  semanticModel?: EntityRecord;
 
   /**
-   * Semantic models of all packages of the project the specification belongs
-   * to, ordered from the outermost package to the nested ones.
+   * Semantic models keyed by package/specification identifier. Packages are
+   * inserted from outermost to nested to preserve merge precedence.
    */
-  projectSemanticModels?: AggregatedEntities[];
+  projectSemanticModels?: Record<ModelIdentifier, EntityRecord>;
 }
 
 /**
@@ -30,12 +27,12 @@ interface WithSemanticModels {
  * structure of another specification, hence they are all taken into account.
  * The model of the generated specification takes precedence.
  */
-export function getAggregatedSemanticModel(specification: DataSpecification): Record<string, LocalEntityWrapped> {
+export function getAggregatedSemanticModel(specification: DataSpecification): EntityRecord {
   const { semanticModel, projectSemanticModels } = specification as DataSpecification & WithSemanticModels;
 
-  const entities: Record<string, LocalEntityWrapped> = {};
-  for (const source of [...(projectSemanticModels ?? []), semanticModel]) {
-    Object.assign(entities, source?.getAggregatedEntities());
+  const entities: EntityRecord = {};
+  for (const source of [...Object.values(projectSemanticModels ?? {}), semanticModel]) {
+    Object.assign(entities, source);
   }
   return entities;
 }

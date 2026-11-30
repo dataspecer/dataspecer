@@ -1,4 +1,4 @@
-import { NamedThing } from "../../semantic-model/concepts/index.ts";
+import { NamedThing } from "@dataspecer/core-v2/semantic-model/concepts";
 
 export function getSearchRelevance(query: RegExp, entity: NamedThing): number | false {
   let result: number | false = false;

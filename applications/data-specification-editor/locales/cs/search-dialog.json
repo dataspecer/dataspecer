@@ -2,5 +2,15 @@
   "info panel nothing found": "Nebylo nic nalezeno. Zkontrolujte dotaz.",
   "info panel start typing": "Začněte psát do vyhledávacího pole a zde se zobrazí výsledky.",
   "placeholder": "Vložte IRI, nebo hledejte podle titulku. Lze používat regulární výrazy.",
-  "title": "Vyhledání třídy"
+  "title": "Vyhledání třídy",
+  "action.create profile": "Vytvořit profil",
+  "action.create another profile": "Vytvořit další profil",
+  "action.profile class explanation": "Vytvoří profil třídy v aplikačním profilu a použije jej ve struktuře.",
+  "action.profile upstream explanation": "Vytvoří profil třídy z tohoto profilu ve zdrojovém modelu a nový profil použije ve struktuře.",
+  "action.existing profiles_one": "Tento zdroj již má v aplikačním profilu {{count}} profil. Bude vytvořen samostatný profil.",
+  "action.existing profiles_few": "Tento zdroj již má v aplikačním profilu {{count}} profily. Bude vytvořen samostatný profil.",
+  "action.existing profiles_other": "Tento zdroj již má v aplikačním profilu {{count}} profilů. Bude vytvořen samostatný profil.",
+  "search failed": "Vyhledávání selhalo. Zkontrolujte dotaz a zkuste to znovu.",
+  "selection failed": "Třídu se nepodařilo vybrat. Mohla se změnit její dostupnost nebo oprávnění k úpravám. Vyhledejte ji znovu nebo vyberte jinou třídu.",
+  "show class details": "Zobrazit detail třídy"
 }

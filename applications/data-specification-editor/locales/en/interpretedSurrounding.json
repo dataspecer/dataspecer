@@ -6,10 +6,13 @@
   "backward associations": "Backward associations",
   "close button": "Close",
   "confirm button": "Confirm",
+  "create profile": "Create profile",
+  "create profile explanation": "Creates a relationship profile and, if needed, a profile of the related class in the application profile for use in the structure.",
   "no ancestors no associations no attributes": "There are no ancestors, associtions, and attributes available.",
   "no associations": "There are no associations available.",
   "no associations no attributes": "There are no associations and attributes available.",
   "no attributes": "There are no attributes available.",
   "no backward associations": "There are no associations available.",
-  "title": "Add interpreted surroundings"
+  "title": "Add interpreted surroundings",
+  "loading failed": "The hierarchy or properties could not be loaded. Reopen the dialog to try again."
 }

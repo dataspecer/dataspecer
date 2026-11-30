@@ -3,7 +3,7 @@ import { DataPsmCreateAssociationEnd, DataPsmCreateClass } from "@dataspecer/cor
 import { ComplexOperation } from "@dataspecer/federated-observable-store/complex-operation";
 import { FederatedObservableStore } from "@dataspecer/federated-observable-store/federated-observable-store";
 import { TechnicalLabelOperationContext } from "./context/technical-label-operation-context";
-import { SemanticModelAggregator } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import { SemanticModelAggregatorEditor } from "@dataspecer/specification/hierarchical-semantic-aggregator";
 
 /**
  * Adds association to the same class. The association will not have any interpretation.
@@ -16,7 +16,7 @@ export class CreateNonInterpretedAssociationToClass implements ComplexOperation 
   private readonly semanticClassId?: string;
   private store!: FederatedObservableStore;
   private context: TechnicalLabelOperationContext | null = null;
-  private semanticStore!: SemanticModelAggregator;
+  private semanticStore!: SemanticModelAggregatorEditor;
 
   constructor(ownerClass: string, semanticClassId?: string) {
     this.ownerClass = ownerClass;
@@ -27,7 +27,7 @@ export class CreateNonInterpretedAssociationToClass implements ComplexOperation 
     this.store = store;
   }
 
-  setSemanticStore(semanticStore: SemanticModelAggregator) {
+  setSemanticStore(semanticStore: SemanticModelAggregatorEditor) {
     this.semanticStore = semanticStore;
   }
 
@@ -39,7 +39,7 @@ export class CreateNonInterpretedAssociationToClass implements ComplexOperation 
     const schema = this.store.getSchemaForResource(this.ownerClass) as string;
 
     // Whether we have a semantic source or not
-    const semanticClass = this.semanticClassId ? this.semanticStore.getLocalEntity(this.semanticClassId).aggregatedEntity as SemanticModelClass : null;
+    const semanticClass = this.semanticClassId ? this.semanticStore.getLocalEntity(this.semanticClassId) as SemanticModelClass : null;
 
     const dataPsmCreateClass = new DataPsmCreateClass();
 

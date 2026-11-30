@@ -12,7 +12,6 @@
   "exports": {
     ".": "./lib/entity-model/index.js",
     "./entity-model": "./lib/entity-model/index.js",
-    "./hierarchical-semantic-aggregator": "./lib/hierarchical-semantic-aggregator/index.js",
     "./model/known-models": "./lib/model/known-models.js",
     "./project": "./lib/project/index.js",
     "./semantic-model": "./lib/semantic-model/index.js",

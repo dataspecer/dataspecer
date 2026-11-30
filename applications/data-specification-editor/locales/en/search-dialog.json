@@ -2,5 +2,14 @@
   "info panel nothing found": "Nothing found. Check your search query.",
   "info panel start typing": "Start typing into a search dialog to show results.",
   "placeholder": "Type IRI or search for label. You can even use regular expressions.",
-  "title": "Class search"
+  "title": "Class search",
+  "action.create profile": "Create profile",
+  "action.create another profile": "Create another profile",
+  "action.profile class explanation": "Creates a class profile in the application profile, then uses it in the structure.",
+  "action.profile upstream explanation": "Creates a class profile from this upstream profile, then uses the new profile in the structure.",
+  "action.existing profiles_one": "This source already has {{count}} profile in the application profile. A separate profile will be created.",
+  "action.existing profiles_other": "This source already has {{count}} profiles in the application profile. A separate profile will be created.",
+  "search failed": "The search failed. Check your query and try again.",
+  "selection failed": "This class could not be selected. Its availability or editing permissions may have changed. Search again or choose another class.",
+  "show class details": "Show class details"
 }
