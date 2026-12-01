@@ -1,3 +1,4 @@
+import { DataPsmEntityContent } from "../common/entity-content";
 import React, {memo, useMemo} from "react";
 import {Span, sxStyles} from "../styles";
 import {DataPsmAssociationEnd, DataPsmClass, DataPsmClassReference} from "@dataspecer/core/data-psm/model";
@@ -66,7 +67,7 @@ export const DataPsmAssociationEndItem: React.FC<{iri: string} & RowSlots & Clas
     <ReplaceAssociationEndWithReference dataPsmAssociationEnd={props.iri} open={ReplaceDialog.open} />
   </>;
 
-  const thisStartRow = <>
+  const thisStartRow = <DataPsmEntityContent iri={props.iri}>
     <StrikeOut strikeOut={isDematerialized}>
       {hasHumanLabelOnAssociationEnd ?
         <DataPsmGetLabelAndDescription dataPsmResourceIri={props.iri}>
@@ -97,11 +98,11 @@ export const DataPsmAssociationEndItem: React.FC<{iri: string} & RowSlots & Clas
     {isDematerialized && ` [${t("is dematerialized")}] `}
 
     <ProfileInformation id={props.iri} />
-  </>;
+  </DataPsmEntityContent>;
 
-  const thisEndRow = <>
+  const thisEndRow = <DataPsmEntityContent iri={props.iri}>
     {pimSemanticRelationship && (" " + getCardinalityFromResource(dataPsmAssociationEnd, pimSemanticRelationship, !isBackwardsAssociation))}
-  </>;
+  </DataPsmEntityContent>;
 
   const startRow = props.startRow ? [...props.startRow, thisStartRow] : [thisStartRow];
   const endRow = props.endRow ? [thisEndRow, ...props.endRow] : [thisEndRow];
@@ -125,7 +126,7 @@ export const DataPsmAssociationEndItem: React.FC<{iri: string} & RowSlots & Clas
       iri={associationPointsToIri}
       startRow={startRow}
       endRow={endRow}
-      icon={hasAssignedControlledVocabulary ? <ListRoundedIcon style={{verticalAlign: "middle"}} /> : (isPrimitive ? <RemoveIcon style={{verticalAlign: "middle"}} /> : <AccountTreeTwoToneIcon style={{verticalAlign: "middle"}} />)}
+      icon={<DataPsmEntityContent iri={props.iri}>{hasAssignedControlledVocabulary ? <ListRoundedIcon style={{verticalAlign: "middle"}} /> : (isPrimitive ? <RemoveIcon style={{verticalAlign: "middle"}} /> : <AccountTreeTwoToneIcon style={{verticalAlign: "middle"}} />)}</DataPsmEntityContent>}
       menu={menu}
       iris={iris}
     />

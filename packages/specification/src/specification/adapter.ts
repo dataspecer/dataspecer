@@ -64,6 +64,11 @@ export function getDataSpecificationWithModels(
   const hierarchy = buildModelHierarchy(projectId, models);
   const root = hierarchy[projectId];
   const rootProfileId = isSpecificationHierarchyEntity(root) ? root.applicationProfile : null;
+  const projectModel = models[PROJECT_MODEL_ID] as EntityRecord<ProjectModelEntity>;
+  const dataSpecifications = loadDataSpecifications(projectId, projectModel, models);
+  const structureIds = new Set(Object.values(dataSpecifications).flatMap(specification => specification.dataStructures.map(structure => structure.id)));
+  const editableStructureIds = new Set((dataSpecifications[projectId]?.dataStructures ?? []).map(structure => structure.id));
+  const canModifyModel = (modelId: ModelIdentifier) => canEdit && (!structureIds.has(modelId) || editableStructureIds.has(modelId));
   const profileModels: Record<ModelIdentifier, EntityRecord> = {};
   for (const entity of Object.values(hierarchy)) {
     if (isApplicationProfileHierarchyEntity(entity)) {
@@ -71,13 +76,16 @@ export function getDataSpecificationWithModels(
     }
   }
   const dispatch = (operations: OperationInModel[]) => {
+    if (operations.some(({ modelId }) => !canModifyModel(modelId))) {
+      throw new Error("Cannot modify a structure belonging to another specification.");
+    }
     for (const [modelId, entities] of Object.entries(profileModels)) {
       validateApplicationProfileOperations(entities, operations.filter(item => item.modelId === modelId).map(item => item.operation),
         canEdit && modelId === rootProfileId ? semanticModelOptions ?? {} : { canModify: false });
     }
     addOperationForTransaction(operations);
   };
-  const store = new FederatedObservableStore(dispatch, commitTransaction);
+  const store = new FederatedObservableStore(dispatch, commitTransaction, canModifyModel);
   const dataStructureIds: string[] = [];
   const controlledVocabularyIds: string[] = [];
 
@@ -100,8 +108,6 @@ export function getDataSpecificationWithModels(
     ? (modelId: ModelIdentifier, operation: Operation) => dispatch([{ modelId, operation }])
     : undefined;
 
-  const projectModel = models[PROJECT_MODEL_ID] as EntityRecord<ProjectModelEntity>;
-  const dataSpecifications = loadDataSpecifications(projectId, projectModel, models);
 
   // Register controlled vocabulary models in the store, so that they can be read by their ids (same as model ids).
   for (const vocabularyId of listControlledVocabularyModels(projectId, projectModel)) {

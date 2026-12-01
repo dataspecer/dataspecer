@@ -40,6 +40,10 @@ export class AddSpecialization implements ComplexOperation {
   }
 
   execute(): void {
+    this.store.assertResourcesEditable(this.forDataPsmClassId, ...(this.wrappedOrId ? [this.wrappedOrId] : []));
+    if (this.wrappedOrId && this.store.getSchemaForResource(this.wrappedOrId) !== this.store.getSchemaForResource(this.forDataPsmClassId)) {
+      throw new Error("Cannot add a specialization across structure boundaries.");
+    }
     const targetSemanticClass = this.semanticStore.getLocalEntity(this.semanticClassId) as SemanticModelClass;
     const dataPsmSchema = this.store.getSchemaForResource(this.forDataPsmClassId) as string;
 

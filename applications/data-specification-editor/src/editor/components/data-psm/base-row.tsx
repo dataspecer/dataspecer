@@ -12,6 +12,8 @@ import {useDialog} from "../../dialog";
 import {EntityChainDetailDialog} from "../detail/entity-chain-detail-dialog";
 import {Icons, IconsTwoTone} from "../../icons";
 import {useTranslation} from "react-i18next";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
+import {useFederatedObservableStore} from "@dataspecer/federated-observable-store-react/store";
 
 const LightTooltip = styled<typeof Tooltip>(({ className, ...props }) => (
   <Tooltip {...props} classes={{ popper: className }}   TransitionComponent={Fade}
@@ -40,14 +42,12 @@ const ItemRow: React.FC<{
   children: React.ReactNode;
   actions?: React.ReactNode;
   open?: boolean;
-  readOnly?: boolean;
   className?: string;
 
   icon?: React.ReactNode;
   collapsible?: {isOpen: boolean, open: () => void, close: () => void};
-}> = ({children, actions, open, readOnly, collapsible,...props}) => {
+}> = ({children, actions, open, collapsible,...props}) => {
   const toggle = useToggle(open ?? false);
-  const {ignoreReadOnlyStyles} = React.useContext(DataPsmItemTreeContext);
 
   return <LightTooltip
     title={actions ? <Box sx={{display: "flex"}}>{actions}</Box> : false}
@@ -56,7 +56,7 @@ const ItemRow: React.FC<{
     onOpen={toggle.open}
     onClose={toggle.close}
   >
-    <Content style={{opacity: readOnly && !ignoreReadOnlyStyles ? 0.5 : 1}}>
+    <Content>
       {props.icon && props.icon}
 
       {collapsible && (collapsible.isOpen ?
@@ -110,6 +110,9 @@ export interface RowSlots {
 export const DataPsmBaseRow: React.FC<RowSlots> = (props) => {
   const {t} = useTranslation("psm");
   const theme = useTheme();
+  const {readonly} = React.useContext(DataPsmItemTreeContext);
+  const store = useFederatedObservableStore();
+  const hasEditableEntity = !readonly && props.iris?.some(iri => store.isResourceEditable(iri));
   
   // Use TwoTone icons in light mode, regular icons in dark mode
   const iconSet = theme.palette.mode === 'dark' ? Icons : IconsTwoTone;
@@ -118,11 +121,13 @@ export const DataPsmBaseRow: React.FC<RowSlots> = (props) => {
 
   return <li style={{listStyleType: "none"}}>
     <ItemRow collapsible={props.collapseToggle} icon={props.icon} actions={<>
-      {props.menu}
+      {!readonly && props.menu}
 
-      <MenuItem onClick={() => DetailDialog.open({})} title={t("button info")}><iconSet.Tree.Edit/></MenuItem>
+      <MenuItem onClick={() => DetailDialog.open({})} title={t("button info")}>
+        {hasEditableEntity ? <iconSet.Tree.Edit/> : <InfoOutlinedIcon/>}
+      </MenuItem>
 
-      {!!props.hiddenMenu?.length &&
+      {!readonly && !!props.hiddenMenu?.length &&
           <ActionsOther>
             {close => props.hiddenMenu?.map(hm => hm(close))}
           </ActionsOther>

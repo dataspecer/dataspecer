@@ -1,3 +1,4 @@
+import { useReadOnly } from "../../helper/read-only-context";
 import { DataPsmSchema } from "@dataspecer/core/data-psm/model";
 import { DataPsmSchemaXmlExtension } from "@dataspecer/core/data-psm/xml-extension/model";
 import { useFederatedObservableStore } from "@dataspecer/federated-observable-store-react/store";
@@ -33,6 +34,7 @@ const defaultXmlContainer = "root";
 export const DataPsmSchemaCard: React.FC<{ iri: string; onClose: () => void }> = memo(({ iri }) => {
   const { t } = useTranslation("detail");
   const store = useFederatedObservableStore();
+  const readOnly = useReadOnly();
 
   const { resource } = useResource<DataPsmSchema>(iri);
   const label = resource?.dataPsmHumanLabel ?? {};
@@ -211,7 +213,7 @@ export const DataPsmSchemaCard: React.FC<{ iri: string; onClose: () => void }> =
             <Typography variant="subtitle1" component="h2">
               {t("label technical label")}
             </Typography>
-            <TextField
+            <TextField disabled={readOnly}
               autoFocus
               margin="dense"
               //label={t('label technical label')}
@@ -229,7 +231,7 @@ export const DataPsmSchemaCard: React.FC<{ iri: string; onClose: () => void }> =
               <InfoHelp text={t("title cardinality help")} />
             </Typography>
 
-            {cardinality && <CardinalitySelector value={cardinality} onChange={setCardinality} />}
+            {cardinality && <CardinalitySelector disabled={readOnly} value={cardinality} onChange={setCardinality} />}
           </Box>
 
           <Typography variant="h6" component="h2">
@@ -251,9 +253,9 @@ export const DataPsmSchemaCard: React.FC<{ iri: string; onClose: () => void }> =
                 setJsonEnforceContext(value);
               }}
             >
-              <FormControlLabel value="no" control={<Radio />} label={t("JSON enforce @context.option.no")} />
-              <FormControlLabel value="as-is" control={<Radio />} label={t("JSON enforce @context.option.as-is")} />
-              <FormControlLabel value="with-extensions" control={<Radio />} label={t("JSON enforce @context.option.with-extensions")} />
+              <FormControlLabel value="no" control={<Radio disabled={readOnly} />} label={t("JSON enforce @context.option.no")} />
+              <FormControlLabel value="as-is" control={<Radio disabled={readOnly} />} label={t("JSON enforce @context.option.as-is")} />
+              <FormControlLabel value="with-extensions" control={<Radio disabled={readOnly} />} label={t("JSON enforce @context.option.with-extensions")} />
             </RadioGroup>
           </FormControl>
 
@@ -295,7 +297,7 @@ export const DataPsmSchemaCard: React.FC<{ iri: string; onClose: () => void }> =
           </Typography>
 
           <Typography variant="subtitle1" component="h2" sx={{ mt: 2 }}>
-            <Switch checked={namespaceEnabled} onChange={(e) => setNamespaceEnabled(e.target.checked)} />
+            <Switch disabled={readOnly} checked={namespaceEnabled} onChange={(e) => setNamespaceEnabled(e.target.checked)} />
             {t("XML namespace")}
           </Typography>
 
@@ -308,7 +310,7 @@ export const DataPsmSchemaCard: React.FC<{ iri: string; onClose: () => void }> =
                 variant="filled"
                 value={namespacePrefix}
                 onChange={(event) => setNamespacePrefix(event.target.value)}
-                disabled={!namespaceEnabled}
+                disabled={readOnly || !namespaceEnabled}
               />
             </Grid>
             <Grid item xs={9}>
@@ -319,14 +321,14 @@ export const DataPsmSchemaCard: React.FC<{ iri: string; onClose: () => void }> =
                 variant="filled"
                 value={namespace}
                 onChange={(event) => setNamespace(event.target.value)}
-                disabled={!namespaceEnabled}
+                disabled={readOnly || !namespaceEnabled}
               />
             </Grid>
           </Grid>
 
           <Box sx={{ mb: 3 }}>
             <Typography variant="subtitle1" component="h2" sx={{ mt: 2 }}>
-              <Switch checked={skipRootElement} onChange={(e) => setSkipRootElement(e.target.checked)} />
+              <Switch disabled={readOnly} checked={skipRootElement} onChange={(e) => setSkipRootElement(e.target.checked)} />
               {t("XML skip root element")}
             </Typography>
 
@@ -347,10 +349,10 @@ export const DataPsmSchemaCard: React.FC<{ iri: string; onClose: () => void }> =
               <div style={{ display: "flex", gap: ".5em", alignItems: "flex-start" }}>
                 <FormControlLabel
                   sx={{ mt: 2, flexShrink: 0 }}
-                  control={<Switch checked={rootCollection.enforce} onChange={(e) => setRootCollection(c => ({...c, enforce: e.target.checked}))} />}
+                  control={<Switch disabled={readOnly} checked={rootCollection.enforce} onChange={(e) => setRootCollection(c => ({...c, enforce: e.target.checked}))} />}
                   label={t("XML root container always use")}
                 />
-                <TextField
+                <TextField disabled={readOnly}
                   autoFocus
                   margin="dense"
                   hiddenLabel

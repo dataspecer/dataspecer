@@ -1,3 +1,4 @@
+import { useReadOnly } from "../../helper/read-only-context";
 import { ExtendedSemanticModelClass, ExtendedSemanticModelRelationship, ExtendedSemanticModelRelationshipEnd } from "@dataspecer/core-v2/semantic-model/concepts";
 import { DataPsmAssociationEnd, DataPsmAttribute, DataPsmClass, DataPsmContainer, DataPsmOr } from "@dataspecer/core/data-psm/model";
 import { useFederatedObservableStore } from "@dataspecer/federated-observable-store-react/store";
@@ -65,8 +66,9 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
     const isOr = DataPsmOr.is(resource);
     const controlledVocabularyAssignmentIds = getControlledVocabularyAssignmentIds(pimResource);
 
-    const readOnly = false;
-    const pimReadOnly = !useIsSemanticEntityEditable(pimResource?.id);
+    const readOnly = useReadOnly();
+    const semanticEditable = useIsSemanticEntityEditable(pimResource?.id);
+    const pimReadOnly = readOnly || !semanticEditable;
 
     const [technicalLabel, setTechnicalLabel] = useState<string>("");
     const [regex, setRegex] = useState<string>("");
@@ -392,7 +394,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                 </Typography>
 
                 <FormControlLabel
-                    control={<Checkbox checked={!emptyAsComplex} onChange={e => setEmptyAsComplex(!e.target.checked)} />}
+                    control={<Checkbox disabled={readOnly} checked={!emptyAsComplex} onChange={e => setEmptyAsComplex(!e.target.checked)} />}
                     label={t('empty as complex.checkbox')}
                 />
             </Box>
@@ -406,7 +408,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
 
                 <ControlledVocabularies classProfileId={pimResource!.id} assignmentIds={controlledVocabularyAssignmentIds} />
 
-                <RecommendedControlledVocabularyUsage value={recommendedUsage} onChange={setRecommendedUsage} />
+                <RecommendedControlledVocabularyUsage disabled={readOnly} value={recommendedUsage} onChange={setRecommendedUsage} />
             </Box>
         }
 
@@ -432,7 +434,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                 {/* This handles langString different representation in JSON Schema */}
                 <Collapse in={jsonKeyValueForLangStringAvailable}>
                     <FormControlLabel
-                        control={<Checkbox
+                        control={<Checkbox disabled={readOnly}
                             checked={jsonKeyValueForLangString}
                             onChange={event => setJsonKeyValueForLangString(event.target.checked)}
                         />}
@@ -451,7 +453,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                 <RadioGroup value={xmlGmlType} onChange={(_, value) => setXmlGmlType(value as ReturnType<typeof getDataPsmXmlGmlType>)}>
                     <FormControlLabel
                         value={DataPsmXmlBoundingShapeType}
-                        control={<Radio />}
+                        control={<Radio disabled={readOnly} />}
                         label={
                             <Box>
                                 <Typography variant="body1">gml:BoundingShapeType</Typography>
@@ -463,7 +465,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                     />
                     <FormControlLabel
                         value={DataPsmXmlEnvelopeType}
-                        control={<Radio />}
+                        control={<Radio disabled={readOnly} />}
                         label={
                             <Box>
                                 <Typography variant="body1">gml:EnvelopeType</Typography>
@@ -475,7 +477,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                     />
                     <FormControlLabel
                         value={DataPsmXmlGeometryPropertyType}
-                        control={<Radio />}
+                        control={<Radio disabled={readOnly} />}
                         label={
                             <Box>
                                 <Typography variant="body1">gml:GeometryPropertyType</Typography>
@@ -498,10 +500,10 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                 value={instancesHaveIdentity ?? "DEFAULT"}
                 onChange={el => setInstancesHaveIdentity(el.target.value === "DEFAULT" ? undefined : el.target.value as "ALWAYS" | "OPTIONAL" | "NEVER" | undefined)}
             >
-                <FormControlLabel value="ALWAYS" control={<Radio />} label={t('instancesHaveIdentity.value.always')} />
-                <FormControlLabel value="OPTIONAL" control={<Radio />} label={t('instancesHaveIdentity.value.optional')} />
-                <FormControlLabel value="NEVER" control={<Radio />} label={t('instancesHaveIdentity.value.never')} />
-                <FormControlLabel value="DEFAULT" control={<Radio />} label={t('instancesHaveIdentity.value.default')} />
+                <FormControlLabel value="ALWAYS" control={<Radio disabled={readOnly} />} label={t('instancesHaveIdentity.value.always')} />
+                <FormControlLabel value="OPTIONAL" control={<Radio disabled={readOnly} />} label={t('instancesHaveIdentity.value.optional')} />
+                <FormControlLabel value="NEVER" control={<Radio disabled={readOnly} />} label={t('instancesHaveIdentity.value.never')} />
+                <FormControlLabel value="DEFAULT" control={<Radio disabled={readOnly} />} label={t('instancesHaveIdentity.value.default')} />
             </RadioGroup>
         </>}
 
@@ -511,7 +513,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                     {t('title cardinality')}
                 </Typography>
 
-                {psmCardinality && <CardinalitySelector value={psmCardinality} onChange={setPsmCardinality} />}
+                {psmCardinality && <CardinalitySelector disabled={readOnly} value={psmCardinality} onChange={setPsmCardinality} />}
             </Box>
         </>}
 
@@ -527,7 +529,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                         {t('title cardinality')}
                     </Typography>
 
-                    <CardinalitySelector value={psmCardinality} onChange={setPsmCardinality} inherit={usesSemanticCardinality} />
+                    <CardinalitySelector disabled={readOnly} value={psmCardinality} onChange={setPsmCardinality} inherit={usesSemanticCardinality} />
 
                     {usesSemanticCardinality && <Card sx={{background: "#00000020"}}><CardContent>
                         <Typography variant="subtitle1" component="h2">
@@ -546,7 +548,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                         {t('title xml attribute')}
                     </Typography>
 
-                    <FormControlLabel control={<Checkbox checked={xmlIsAttribute} onChange={e => setXmlIsAttribute(e.target.checked)} />} label={t('title checkbox xml attribute')} />
+                    <FormControlLabel control={<Checkbox disabled={readOnly} checked={xmlIsAttribute} onChange={e => setXmlIsAttribute(e.target.checked)} />} label={t('title checkbox xml attribute')} />
                 </Box>
             }
 
@@ -565,7 +567,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
 
                     {/* "Set dematerialized" checkbox */}
                     <FormControlLabel
-                        control={<Checkbox
+                        control={<Checkbox disabled={readOnly}
                             checked={isAssociationDematerialized}
                             onChange={event => setIsAssociationDematerialized(event.target.checked)}
                         />}
@@ -591,9 +593,9 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                 value={isClassClosed === true ? "true" : isClassClosed === false ? "false" : "null"}
                 onChange={el => setIsClassClosed(el.target.value === "true" ? true : el.target.value === "false" ? false : null)}
             >
-                <FormControlLabel value="true" control={<Radio />} label={t('class-closed.yes')} />
-                <FormControlLabel value="false" control={<Radio />} label={t('class-closed.no')} />
-                <FormControlLabel value="null" control={<Radio />} label={t('class-closed.implicit')} />
+                <FormControlLabel value="true" control={<Radio disabled={readOnly} />} label={t('class-closed.yes')} />
+                <FormControlLabel value="false" control={<Radio disabled={readOnly} />} label={t('class-closed.no')} />
+                <FormControlLabel value="null" control={<Radio disabled={readOnly} />} label={t('class-closed.implicit')} />
             </RadioGroup>
         </FormControl>}
     </>

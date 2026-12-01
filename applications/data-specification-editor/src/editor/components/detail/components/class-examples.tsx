@@ -1,3 +1,4 @@
+import { useReadOnly } from "../../helper/read-only-context";
 import * as React from "react";
 import {memo, useEffect, useState} from "react";
 import {useResource} from "@dataspecer/federated-observable-store-react/use-resource";
@@ -121,6 +122,7 @@ const DialogInner = (props: {examples: object[], setExamples: (examples: object[
         }
     }, [props.examples, props.isOpen]);
 
+    const readOnly = useReadOnly();
     const jsonError = isFaultyJson(examples[selected]);
 
     const parsed = examples.filter(e => e.trim() !== "").map(parseJson).filter(o => o !== undefined);
@@ -140,7 +142,7 @@ const DialogInner = (props: {examples: object[], setExamples: (examples: object[
                             primary={t("example") + " " + (index + 1)}
                         />
                         <ListItemSecondaryAction>
-                            <IconButton
+                            <IconButton disabled={readOnly}
                                 edge="end"
                                 aria-label="delete"
                                 onClick={() => {
@@ -154,7 +156,7 @@ const DialogInner = (props: {examples: object[], setExamples: (examples: object[
                             </IconButton>
                         </ListItemSecondaryAction>
                     </ListItemButton>)}
-                    <ListItemButton selected={selected === examples.length} onClick={() => setSelected(examples.length)}>
+                    <ListItemButton disabled={readOnly} selected={selected === examples.length} onClick={() => setSelected(examples.length)}>
                         <ListItemText
                             primary={t("example") + " " + (examples.length + 1)}
                         />
@@ -164,7 +166,7 @@ const DialogInner = (props: {examples: object[], setExamples: (examples: object[
             <Grid item xs={8}>
                 <Typography variant={'h6'} sx={{mb: 2}}>Example {selected + 1}</Typography>
                 {t("help text")}
-                <TextField
+                <TextField disabled={readOnly}
                     multiline
                     fullWidth
                     value={examples[selected] ?? ""}

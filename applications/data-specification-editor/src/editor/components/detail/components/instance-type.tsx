@@ -1,3 +1,4 @@
+import { useReadOnly } from "../../helper/read-only-context";
 import * as React from "react";
 import {memo, useCallback, useEffect, useState} from "react";
 import {useTranslation} from "react-i18next";
@@ -12,6 +13,7 @@ import {InfoHelp} from "../../../../components/info-help";
 export const InstanceType = memo(({psmClassIri}: {psmClassIri: string | null | undefined}) => {
     const {t} = useTranslation("detail");
     const store = useFederatedObservableStore();
+    const readOnly = useReadOnly();
 
     const {resource: rawResource} = useResource(psmClassIri ?? null);
     const resource = DataPsmClass.is(rawResource) ? rawResource : null;
@@ -42,10 +44,10 @@ export const InstanceType = memo(({psmClassIri}: {psmClassIri: string | null | u
                     value={instancesSpecifyTypes ?? "DEFAULT"}
                     onChange={el => setInstancesSpecifyTypes(el.target.value === "DEFAULT" ? undefined : el.target.value as "ALWAYS" | "OPTIONAL" | "NEVER" | undefined)}
                 >
-                    <FormControlLabel value="ALWAYS" control={<Radio />} label={t('instancesSpecifyTypes.value.always')} />
-                    <FormControlLabel value="OPTIONAL" control={<Radio />} label={t('instancesSpecifyTypes.value.optional')} />
-                    <FormControlLabel value="NEVER" control={<Radio />} label={t('instancesSpecifyTypes.value.never')} />
-                    <FormControlLabel value="DEFAULT" control={<Radio />} label={t('instancesSpecifyTypes.value.default')} />
+                    <FormControlLabel value="ALWAYS" control={<Radio disabled={readOnly} />} label={t('instancesSpecifyTypes.value.always')} />
+                    <FormControlLabel value="OPTIONAL" control={<Radio disabled={readOnly} />} label={t('instancesSpecifyTypes.value.optional')} />
+                    <FormControlLabel value="NEVER" control={<Radio disabled={readOnly} />} label={t('instancesSpecifyTypes.value.never')} />
+                    <FormControlLabel value="DEFAULT" control={<Radio disabled={readOnly} />} label={t('instancesSpecifyTypes.value.default')} />
                 </RadioGroup>
             </Box>
         </>}

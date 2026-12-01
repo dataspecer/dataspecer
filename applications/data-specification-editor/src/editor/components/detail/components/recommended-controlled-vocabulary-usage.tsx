@@ -14,18 +14,21 @@ export interface RecommendedControlledVocabularyUsageValue {
  */
 export const RecommendedControlledVocabularyUsage: FC<{
     value: RecommendedControlledVocabularyUsageValue,
+    disabled?: boolean,
     onChange: (value: RecommendedControlledVocabularyUsageValue) => void,
-}> = ({value, onChange}) => {
+}> = ({value, onChange, disabled}) => {
     const {t} = useTranslation("detail");
 
     return <>
         <TriStateOption
+            disabled={disabled}
             title={t('controlled vocabularies.recommended usage.require value.title')}
             help={t('controlled vocabularies.recommended usage.require value.help')}
             value={value.requireValue}
             onChange={requireValue => onChange({...value, requireValue})}
         />
         <TriStateOption
+            disabled={disabled}
             title={t('controlled vocabularies.recommended usage.restrict values.title')}
             help={t('controlled vocabularies.recommended usage.restrict values.help')}
             value={value.restrictValues}
@@ -35,14 +38,15 @@ export const RecommendedControlledVocabularyUsage: FC<{
 };
 
 const TriStateOption: FC<{
+    disabled?: boolean,
     title: string,
     help: string,
     value: boolean | null,
     onChange: (value: boolean | null) => void,
-}> = ({title, help, value, onChange}) => {
+}> = ({title, help, value, onChange, disabled}) => {
     const {t} = useTranslation("detail");
 
-    return <FormControl sx={{display: "block", mt: 1}}>
+    return <FormControl disabled={disabled} sx={{display: "block", mt: 1}}>
         <Typography variant="body2" component="h3">
             {title} <InfoHelp text={help} />
         </Typography>

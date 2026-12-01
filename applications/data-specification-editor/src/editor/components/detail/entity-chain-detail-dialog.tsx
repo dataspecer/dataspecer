@@ -19,6 +19,8 @@ import { DataPsmOrCard } from "./components/data-psm-or-card";
 import { DataPsmSchemaCard } from "./components/data-psm-schema-card";
 import { ResourceInStore } from "./components/resource-in-store";
 import { DataPsmContainerCard } from "./components/data-psm-container-card";
+import { ReadOnlyContext } from "../helper/read-only-context";
+import { useIsPsmEntityEditable } from "../../hooks/use-is-psm-entity-editable";
 
 /**
  * Detail and edit dialog for a chain of entities, usually from a single line of
@@ -73,6 +75,13 @@ const StoreInfo : FC<{iri: string}> = (props) => {
 }
 
 const ContentItem: FC<{iri: string, onClose: () => void}> = (props) => {
+    const editable = useIsPsmEntityEditable(props.iri);
+    return <ReadOnlyContext.Provider value={!editable}>
+        <ContentItemCard {...props} />
+    </ReadOnlyContext.Provider>;
+};
+
+const ContentItemCard: FC<{iri: string, onClose: () => void}> = (props) => {
     const {resource} = useResource(props.iri);
 
     if (!resource) {

@@ -1,3 +1,5 @@
+import { DataPsmEntityContent } from "../common/entity-content";
+import { useIsPsmEntityEditable } from "../../../hooks/use-is-psm-entity-editable";
 import { DataPsmOr } from "@dataspecer/core/data-psm/model";
 import { useFederatedObservableStore } from "@dataspecer/federated-observable-store-react/store";
 import { useResource } from "@dataspecer/federated-observable-store-react/use-resource";
@@ -29,6 +31,7 @@ export const RegularOr: React.FC<{ iri: string } & ObjectContext & RowSlots> = m
   const { operationContext } = useContext(ConfigurationContext);
 
   const { resource } = useResource<DataPsmOr>(props.iri);
+  const editable = useIsPsmEntityEditable(props.iri);
 
   const collapseSubtree = useToggle(props.contextType !== "reference");
 
@@ -61,21 +64,21 @@ export const RegularOr: React.FC<{ iri: string } & ObjectContext & RowSlots> = m
     }
   }, [SearchToOr, props.iri, store, operationContext, semanticModelAggregator]);
 
-  const thisStartRow = <>
+  const thisStartRow = <DataPsmEntityContent iri={props.iri}>
     <Span sx={sxStyles.or}>{t("OR")}</Span>
     {typeof resource.dataPsmTechnicalLabel === "string" && resource.dataPsmTechnicalLabel.length > 0 &&
       <> (<Span sx={sxStyles.technicalLabel}>{resource.dataPsmTechnicalLabel}</Span>)</>
     }
 
     <ProfileInformation id={props.iri} />
-  </>;
+  </DataPsmEntityContent>;
 
-  const thisMenu = <>
+  const thisMenu = editable && <>
     {props.contextType === "association" && <MenuItem onClick={() => AddToOr.open({})} title={t("button add")}><AddIcon /></MenuItem>}
     {props.contextType === "root" && <MenuItem onClick={() => SearchToOr.open({})} title={t("button add")}><AddIcon /></MenuItem>}
   </>;
 
-  const thisHiddenMenu = (close: () => void) => <>
+  const thisHiddenMenu = (close: () => void) => editable && <>
     {resource && resource.dataPsmChoices.length === 1 &&
       <MenuItem
         onClick={() => {
@@ -89,14 +92,14 @@ export const RegularOr: React.FC<{ iri: string } & ObjectContext & RowSlots> = m
 
   const startRow = props.startRow ? [...props.startRow, thisStartRow] : [thisStartRow];
   const menu = props.menu ? [...props.menu, thisMenu] : [thisMenu];
-  const hiddenMenu = props.hiddenMenu ? [...props.hiddenMenu, thisHiddenMenu] : [thisHiddenMenu];
+  const hiddenMenu = [...props.hiddenMenu ?? [], ...(editable ? [thisHiddenMenu] : [])];
 
   const iris = useMemo(() => [...props.iris ?? [], props.iri as string], [props.iris, props.iri]);
 
   return <>
     <DataPsmBaseRow
       {...props}
-      icon={props.icon ?? <CallSplitIcon style={{ verticalAlign: "middle" }} />}
+      icon={props.icon ?? <DataPsmEntityContent iri={props.iri}><CallSplitIcon style={{ verticalAlign: "middle" }} /></DataPsmEntityContent>}
       startRow={startRow}
       subtree={<DataPsmOrSubtree iri={props.iri} isOpen={collapseSubtree.isOpen} />}
       collapseToggle={collapseSubtree}

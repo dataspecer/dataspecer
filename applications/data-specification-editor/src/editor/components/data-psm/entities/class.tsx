@@ -1,3 +1,5 @@
+import { DataPsmEntityContent } from "../common/entity-content";
+import { useIsPsmEntityEditable } from "../../../hooks/use-is-psm-entity-editable";
 import { ExtendedSemanticModelClass, SemanticModelClass, SemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
 import { DataPsmClass, DataPsmContainer } from "@dataspecer/core/data-psm/model";
 import { useFederatedObservableStore } from "@dataspecer/federated-observable-store-react/store";
@@ -55,7 +57,9 @@ export const DataPsmClassItem: React.FC<{
 
   const {dataPsmResource: dataPsmClass, pimResource: pimClass} = useDataPsmAndInterpretedPim<DataPsmClass, ExtendedSemanticModelClass>(type === "class" ? props.iri : (type === "container" ? partContext.parentDataPsmClassIri : null));
   const isGeometry = pimClass ? isGeometryTypeObject(pimClass) : false;
-  const readOnly = isGeometry;
+  const editable = useIsPsmEntityEditable(props.iri);
+  const orEditable = useIsPsmEntityEditable(objectContext.contextType === "or" ? objectContext.parentDataPsmOrIri : null);
+  const readOnly = isGeometry || !editable;
   const isPrimitive = dataPsmClass?.dataPsmParts.length === 0 && dataPsmClass?.dataPsmEmptyAsComplex !== true;
 
   const AddSurroundings = useDialog(AddInterpretedSurroundingsDialog, ["dataPsmClassIri", "forPimClassIri"]);
@@ -86,7 +90,7 @@ export const DataPsmClassItem: React.FC<{
   const isAbstractClassInOr = type === "class" && props.inheritanceOrTree?.isAbstract === true;
   const isConcreteClassInOr = type === "class" && props.inheritanceOrTree?.isAbstract === false;
 
-  const thisStartRow = <>
+  const thisStartRow = <DataPsmEntityContent iri={props.iri}>
     {type === "class" &&
         <Span sx={isAbstractClassInOr ? sxStyles.abstractClass : null}>
             {isAbstractClassInOr && <Span>{t("abstract class")}{" "}</Span>}
@@ -107,7 +111,7 @@ export const DataPsmClassItem: React.FC<{
       <Span sx={sxStyles.container}>{container.dataPsmContainerType}{" "}{t("container")}</Span>
       {" " + getCardinality(container.dataPsmCardinality, [0, 1])}
     </>}
-  </>;
+  </DataPsmEntityContent>;
 
   const psmClassForSurroundings = (objectContext?.contextType === "association" && !pimClass) ? objectContext.parentDataPsmClassIri : dataPsmClass?.iri;
   const {pimResource: pimClassForSurroundings} = useDataPsmAndInterpretedPim<DataPsmClass, SemanticModelClass>(psmClassForSurroundings);
@@ -132,43 +136,46 @@ export const DataPsmClassItem: React.FC<{
   const ReplaceAlongHierarchy = useDialog(ReplaceAlongInheritanceDialog);
   const AddSpecialization = useDialog(AddSpecializationDialog, ["wrappedOrIri"]);
 
-  const thisHiddenMenu = useMemo(() => (close: () => void) => <>
-    {isAbstractClassInOr && <MenuItem onClick={() => { close(); store.executeComplexOperation(new MakeConcrete((objectContext as ORContext).parentDataPsmOrIri, props.iri)); }}>{t("make class non-abstract")}</MenuItem>}
-    {isConcreteClassInOr && <MenuItem onClick={() => { close(); store.executeComplexOperation(new MakeAbstract((objectContext as ORContext).parentDataPsmOrIri, props.iri)); }}>{t("make class abstract")}</MenuItem>}
-    <MenuItem
-      onClick={() => {
-        close();
-        dataPsmClass?.iri && ReplaceAlongHierarchy.open({dataPsmClassIri: dataPsmClass.iri});
-      }}
-      title={t("button replace along inheritance")}>
-      {t("button replace along inheritance")}
-    </MenuItem>
-    <MenuItem
-      onClick={() => {
-        close();
-        dataPsmClass?.iri && AddSpecialization.open({dataPsmClassIri: dataPsmClass.iri});
-      }}
-      title={t("button add specialization")}>
-      {t("button add specialization")}
-    </MenuItem>
-    <MenuItem
-      onClick={() => {
-        close();
-        include();
-      }}>
-      {t("Add import")}
-    </MenuItem>
-    <MenuItem onClick={() => { close(); addNonInterpretedAssociationClass(); }}>{t("add non-interpreted class")}</MenuItem>
-    <MenuItem onClick={() => { close(); addNonInterpretedAttribute(); }}>{t("add non-interpreted attribute")}</MenuItem>
-    <MenuItem onClick={() => { close(); searchDialogToggle.open(); }}>{t("add interpreted class")}</MenuItem>
-    <MenuItem onClick={() => { close(); addContainer("sequence"); }}>{t("add xs sequence container")}</MenuItem>
-    <MenuItem onClick={() => { close(); addContainer("choice"); }}>{t("add xs choice container")}</MenuItem>
-    {/* <MenuItem onClick={() => { close(); addContainer("all"); }}>{t("Add xs:all container")}</MenuItem> */}
-  </>, [t, dataPsmClass?.iri, ReplaceAlongHierarchy, AddSpecialization, include]);
+  const thisHiddenMenu = (close: () => void) => <>
+    {isAbstractClassInOr && orEditable && <MenuItem onClick={() => { close(); store.executeComplexOperation(new MakeConcrete((objectContext as ORContext).parentDataPsmOrIri, props.iri)); }}>{t("make class non-abstract")}</MenuItem>}
+    {isConcreteClassInOr && orEditable && <MenuItem onClick={() => { close(); store.executeComplexOperation(new MakeAbstract((objectContext as ORContext).parentDataPsmOrIri, props.iri)); }}>{t("make class abstract")}</MenuItem>}
+    {editable && <>
+      <MenuItem
+        onClick={() => {
+          close();
+          dataPsmClass?.iri && ReplaceAlongHierarchy.open({dataPsmClassIri: dataPsmClass.iri});
+        }}
+        title={t("button replace along inheritance")}>
+        {t("button replace along inheritance")}
+      </MenuItem>
+      <MenuItem
+        disabled={objectContext.contextType === "or" && (!orEditable || store.getSchemaForResource(objectContext.parentDataPsmOrIri) !== store.getSchemaForResource(props.iri))}
+        onClick={() => {
+          close();
+          dataPsmClass?.iri && AddSpecialization.open({dataPsmClassIri: dataPsmClass.iri});
+        }}
+        title={t("button add specialization")}>
+        {t("button add specialization")}
+      </MenuItem>
+      <MenuItem
+        onClick={() => {
+          close();
+          include();
+        }}>
+        {t("Add import")}
+      </MenuItem>
+      <MenuItem onClick={() => { close(); addNonInterpretedAssociationClass(); }}>{t("add non-interpreted class")}</MenuItem>
+      <MenuItem onClick={() => { close(); addNonInterpretedAttribute(); }}>{t("add non-interpreted attribute")}</MenuItem>
+      <MenuItem onClick={() => { close(); searchDialogToggle.open(); }}>{t("add interpreted class")}</MenuItem>
+      <MenuItem onClick={() => { close(); addContainer("sequence"); }}>{t("add xs sequence container")}</MenuItem>
+      <MenuItem onClick={() => { close(); addContainer("choice"); }}>{t("add xs choice container")}</MenuItem>
+      {/* <MenuItem onClick={() => { close(); addContainer("all"); }}>{t("Add xs:all container")}</MenuItem> */}
+    </>}
+  </>;
 
   const startRow = props.startRow ? [...props.startRow, thisStartRow] : [thisStartRow];
   const menu = props.menu ? [thisMenu, ...props.menu] : [thisMenu];
-  const hiddenMenu = props.hiddenMenu ? [...props.hiddenMenu, thisHiddenMenu] : [thisHiddenMenu];
+  const hiddenMenu = [...props.hiddenMenu ?? [], ...(editable || (orEditable && props.inheritanceOrTree) ? [thisHiddenMenu] : [])];
 
   const iris = useMemo(() => [...props.iris ?? [], props.iri as string], [props.iris, props.iri]);
 
@@ -189,7 +196,7 @@ export const DataPsmClassItem: React.FC<{
       menu={menu}
       hiddenMenu={hiddenMenu}
       iris={iris}
-      icon={type === "container" ? <Inventory2TwoToneIcon style={{verticalAlign: "middle"}} /> : props.icon}
+      icon={type === "container" ? <DataPsmEntityContent iri={props.iri}><Inventory2TwoToneIcon style={{verticalAlign: "middle"}} /></DataPsmEntityContent> : props.icon}
     />
 
     <AddSurroundings.Component dataPsmClassIri={props.iri} forPimClassIri={pimClassIdForSurroundings} />

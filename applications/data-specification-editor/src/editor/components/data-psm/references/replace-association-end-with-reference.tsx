@@ -1,3 +1,4 @@
+import { useIsPsmEntityEditable } from "../../../hooks/use-is-psm-entity-editable";
 import { ExtendedSemanticModelRelationship } from '@dataspecer/core-v2/semantic-model/concepts';
 import { DataPsmAssociationEnd } from "@dataspecer/core/data-psm/model";
 import { useFederatedObservableStore } from "@dataspecer/federated-observable-store-react/store";
@@ -14,9 +15,12 @@ import { ReplaceWithReferenceDialog } from "./replace-with-reference-dialog";
 
 export const ReplaceAssociationEndWithReference: React.FC<{dataPsmAssociationEnd: string, open: UseDialogOpenFunction<typeof ReplaceWithReferenceDialog>}> = ({dataPsmAssociationEnd, open}) => {
     const store = useFederatedObservableStore();
+    const editable = useIsPsmEntityEditable(dataPsmAssociationEnd);
     const {t} = useTranslation("psm");
 
-    const {relationshipEnd} = useDataPsmAndInterpretedPim<DataPsmAssociationEnd, ExtendedSemanticModelRelationship>(dataPsmAssociationEnd);
+    const {relationshipEnd, dataPsmResource} = useDataPsmAndInterpretedPim<DataPsmAssociationEnd, ExtendedSemanticModelRelationship>(dataPsmAssociationEnd);
+
+    const targetEditable = useIsPsmEntityEditable(dataPsmResource?.dataPsmPart);
 
     // The association may be replaced by structures of the class it points to.
     const concept = relationshipEnd?.concept ?? null;
@@ -30,7 +34,7 @@ export const ReplaceAssociationEndWithReference: React.FC<{dataPsmAssociationEnd
     }, [dataPsmAssociationEnd, store]);
 
     return <>
-        {availableReferences.length > 0 &&
+        {editable && (!dataPsmResource?.dataPsmPart || targetEditable) && availableReferences.length > 0 &&
             <MenuItem
                 onClick={() => open({roots: availableReferences, onSelect: selected})}
                 title={t("replace with reference.title")}

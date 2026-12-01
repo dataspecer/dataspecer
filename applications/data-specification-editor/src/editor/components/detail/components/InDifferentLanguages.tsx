@@ -1,3 +1,4 @@
+import { useReadOnly } from "../../helper/read-only-context";
 import { SemanticModelClass } from "@dataspecer/core-v2/semantic-model/concepts";
 import { LanguageString } from "@dataspecer/core/core";
 import { DataPsmClass } from "@dataspecer/core/data-psm/model";
@@ -29,6 +30,7 @@ interface Properties {
  */
 export const InDifferentLanguages: React.FC<Properties> = memo(({label, description, resourceType, iri}) => {
     const store = useFederatedObservableStore();
+    const readOnly = useReadOnly();
     const semanticEntityEditable = useIsSemanticEntityEditable(iri);
     const {updateLabels} = React.useContext(DialogAppProviderContext);
     const {t} = useTranslation("detail");
@@ -112,7 +114,7 @@ export const InDifferentLanguages: React.FC<Properties> = memo(({label, descript
         </Typography>
         }
 
-        {resource && (resourceType !== "pim" || semanticEntityEditable) && <Button
+        {!readOnly && resource && (resourceType !== "pim" || semanticEntityEditable) && <Button
             sx={{ml: "auto", mt: 1}}
             style={{display: "block"}}
             variant="contained"
