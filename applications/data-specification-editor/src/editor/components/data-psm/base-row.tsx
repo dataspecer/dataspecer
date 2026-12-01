@@ -90,7 +90,7 @@ export interface RowSlots {
   // Menu actions
   menu?: React.ReactNode[],
 
-  // Hidden menu actions
+  // Only include callbacks that render an available action; the list controls the More button's visibility.
   hiddenMenu?: ((close: () => void) => React.ReactNode)[],
 
   // Properties for drag and drop functionality

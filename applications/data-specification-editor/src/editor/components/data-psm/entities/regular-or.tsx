@@ -78,21 +78,19 @@ export const RegularOr: React.FC<{ iri: string } & ObjectContext & RowSlots> = m
     {props.contextType === "root" && <MenuItem onClick={() => SearchToOr.open({})} title={t("button add")}><AddIcon /></MenuItem>}
   </>;
 
-  const thisHiddenMenu = (close: () => void) => editable && <>
-    {resource && resource.dataPsmChoices.length === 1 &&
+  const canUnwrap = editable && resource?.dataPsmChoices.length === 1;
+  const thisHiddenMenu = (close: () => void) =>
       <MenuItem
         onClick={() => {
           close();
           unwrap();
         }}>
         {t("Unwrap")}
-      </MenuItem>
-    }
-  </>;
+      </MenuItem>;
 
   const startRow = props.startRow ? [...props.startRow, thisStartRow] : [thisStartRow];
   const menu = props.menu ? [...props.menu, thisMenu] : [thisMenu];
-  const hiddenMenu = [...props.hiddenMenu ?? [], ...(editable ? [thisHiddenMenu] : [])];
+  const hiddenMenu = [...props.hiddenMenu ?? [], ...(canUnwrap ? [thisHiddenMenu] : [])];
 
   const iris = useMemo(() => [...props.iris ?? [], props.iri as string], [props.iris, props.iri]);
 

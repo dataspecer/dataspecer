@@ -11,7 +11,7 @@ import { InheritanceOrTree } from "../common/use-inheritance-or";
 import { DataPsmPropertyType, ObjectContext, ORContext } from "../data-psm-row";
 import { DataPsmSpecializationItem } from "../entities/specialization";
 import { useIsPsmEntityEditable } from "../../../hooks/use-is-psm-entity-editable";
-import { PropertyMovementActions } from "../common/property-movement-actions";
+import { usePropertyMovementActions } from "../common/use-property-movement-actions";
 
 /**
  * Renders class parts (or class in specialization OR) as a subtree.
@@ -44,7 +44,7 @@ export const DataPsmClassSubtree: React.FC<{iri: string, parentDataPsmClassIri: 
             {resource?.dataPsmParts?.map((part, index) => part !== props.inheritanceOrTree?.hidePropertyIri ? <Collapse key={part}><Draggable isDragDisabled={readOnly} index={index} draggableId={part + localDNDType}>
               {provided =>
                 <div ref={provided.innerRef} {...provided.draggableProps}>
-                  <DataPsmPropertyType
+                  <ClassProperty
                       iri={part}
                       dragHandleProps={readOnly ? undefined : provided.dragHandleProps}
                       parentDataPsmClassIri={props.parentDataPsmClassIri}
@@ -53,14 +53,9 @@ export const DataPsmClassSubtree: React.FC<{iri: string, parentDataPsmClassIri: 
                       menu={[
                         !readOnly && <DataPsmDeleteButton onClick={() => deleteProperty(part)} />
                       ]}
-                      hiddenMenu={readOnly ? [] : [close => <PropertyMovementActions
-                        sourceId={iri}
-                        propertyId={part}
-                        parentId={props.parentContainerId}
-                        parentAnchorId={parentAnchorId}
-                        nextSiblingId={resource.dataPsmParts[index + 1]}
-                        close={close}
-                      />]}
+                      parentId={props.parentContainerId}
+                      parentAnchorId={parentAnchorId}
+                      nextSiblingId={resource.dataPsmParts[index + 1]}
                   />
                 </div>
               }
@@ -75,3 +70,19 @@ export const DataPsmClassSubtree: React.FC<{iri: string, parentDataPsmClassIri: 
     </ul>}
   </Collapse>;
 });
+
+const ClassProperty: React.FC<React.ComponentProps<typeof DataPsmPropertyType> & {
+  parentId?: string;
+  parentAnchorId?: string;
+  nextSiblingId?: string;
+}> = ({ parentId, parentAnchorId, nextSiblingId, ...props }) => {
+  const movementActions = usePropertyMovementActions({
+    sourceId: props.nearestContainerIri,
+    propertyId: props.iri,
+    parentId,
+    parentAnchorId,
+    nextSiblingId,
+  });
+
+  return <DataPsmPropertyType {...props} hiddenMenu={[...props.hiddenMenu ?? [], ...movementActions]} />;
+};

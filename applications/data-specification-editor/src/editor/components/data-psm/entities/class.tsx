@@ -175,7 +175,8 @@ export const DataPsmClassItem: React.FC<{
 
   const startRow = props.startRow ? [...props.startRow, thisStartRow] : [thisStartRow];
   const menu = props.menu ? [thisMenu, ...props.menu] : [thisMenu];
-  const hiddenMenu = [...props.hiddenMenu ?? [], ...(editable || (orEditable && props.inheritanceOrTree) ? [thisHiddenMenu] : [])];
+  const hasClassActions = editable || (orEditable && (isAbstractClassInOr || isConcreteClassInOr));
+  const hiddenMenu = [...props.hiddenMenu ?? [], ...(hasClassActions ? [thisHiddenMenu] : [])];
 
   const iris = useMemo(() => [...props.iris ?? [], props.iri as string], [props.iris, props.iri]);
 
