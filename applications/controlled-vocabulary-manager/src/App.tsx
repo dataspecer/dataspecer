@@ -12,7 +12,7 @@ import { Alert, AlertTitle, AlertDescription } from './components/ui/alert'
 import type { ControlledVocabulary } from '@dataspecer/controlled-vocabulary-model'
 import { useTranslation } from 'react-i18next'
 import { useTheme } from 'next-themes'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import { supportedLanguages } from './i18n'
 import { sourceDescriptors } from './sources/registry'
@@ -26,7 +26,6 @@ function App() {
   const wizard = useSourceWizard(screen, navigate)
   const { loading, error, vocabularies, addVocabulary, updateVocabulary, deleteVocabulary } = useVocabulariesContext()
   const { editingVocabulary, startEditing, startCreating, cancelEditing } = useVocabularyEditor()
-  const [viewingVocabulary, setViewingVocabulary] = useState<ControlledVocabulary | null>(null)
   const { t, i18n } = useTranslation()
   const { setTheme } = useTheme()
 
@@ -48,6 +47,11 @@ function App() {
   const vocabularyToEdit = screen === "edit"
     ? vocabularies.find((vocabulary) => vocabulary.id === routeParams.id)
     : editingVocabulary
+
+  // The vocabulary opened by a `#/view/<id>` link.
+  const vocabularyToView = screen === "view"
+    ? vocabularies.find((vocabulary) => vocabulary.id === routeParams.id)
+    : undefined
 
   /** Leaves the form: back to the page we were opened from, otherwise to the list. */
   const leaveForm = () => {
@@ -83,13 +87,12 @@ function App() {
   }
 
   const handleView = (vocab: ControlledVocabulary) => {
-    setViewingVocabulary(vocab)
-    navigate("view")
+    navigate("view", { id: vocab.id })
   }
 
+  // Replaces the view in the history, so that Back from the list does not return to it.
   const handleCloseView = () => {
-    setViewingVocabulary(null)
-    navigate("list")
+    navigate("list", { replace: true })
   }
 
   const handleCreate = () => {
@@ -161,7 +164,7 @@ function App() {
           }}
           onChangeSource={() => navigate("source-selection")}
         />
-      ) : screen === "edit" && !vocabularyToEdit ? (
+      ) : (screen === "edit" && !vocabularyToEdit) || (screen === "view" && !vocabularyToView) ? (
         <Alert variant="destructive">
           <TriangleAlert className="h-4 w-4" />
           <AlertTitle>{t("error.vocabulary-not-found.title")}</AlertTitle>
@@ -173,9 +176,9 @@ function App() {
           onCancel={handleFormCancel}
           onConfirm={handleFormConfirm}
         />
-      ) : screen === "view" && viewingVocabulary ? (
+      ) : screen === "view" && vocabularyToView ? (
         <VocabularyViewPage
-          vocabulary={viewingVocabulary}
+          vocabulary={vocabularyToView}
           onClose={handleCloseView}
         />
       ) : screen === "form-prefilled" && wizard.state.metadata !== null ? (
