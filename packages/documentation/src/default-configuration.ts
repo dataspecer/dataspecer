@@ -521,30 +521,18 @@ export const defaultConfiguration: DocumentationConfiguration = {
   <thead>
     <tr>
       <th>{{#iflng "cs"}}Vlastnost{{lng}}Property{{/iflng}}</th>
-      <th>{{#iflng "cs"}}Definiční obor vlastnosti{{lng}}Property domain{{/iflng}}</th>
-      <th>{{#iflng "cs"}}Použito pro profil třídy{{lng}}Used for class profile{{/iflng}}</th>
+      <th>{{#iflng "cs"}}Přiřazeno k profilu třídy{{lng}}Assigned to class profile{{/iflng}}</th>
       <th>{{#iflng "cs"}}Řízený slovník{{lng}}Controlled vocabulary{{/iflng}}</th>
     </tr>
   </thead>
   <tbody>
     {{#each rows}}
       <tr>
-        {{#if merged}}
-          {{! A row of several domains stands for several property sections, so each domain links to its own one. }}
-          <td>
-            {{#each names}}
-              <div>{{#translate this}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}</div>
-            {{/each}}
-          </td>
-          <td>
-            {{#each domains}}
-              <div><a href="{{{href property.id}}}">{{#semanticEntity id}}{{#translate aggregation.name}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}{{else}}{{id}}{{/semanticEntity}}</a></div>
-            {{/each}}
-          </td>
-        {{else}}
-          <td>{{#with property}}{{relation}}{{/with}}</td>
-          <td>{{#each domains}}{{#semanticEntity id}}{{class}}{{else}}{{id}}{{/semanticEntity}}{{/each}}</td>
-        {{/if}}
+        <td>
+          {{#each domains}}
+            <div>{{#semanticEntity id}}{{class}}{{else}}{{id}}{{/semanticEntity}}.{{#with property}}{{relation}}{{/with}}</div>
+          {{/each}}
+        </td>
         <td>{{#semanticEntity range}}{{class}}{{else}}{{.}}{{/semanticEntity}}</td>
         <td>
           {{#each vocabularies}}
