@@ -225,12 +225,12 @@ describe("generateDocumentation controlled vocabularies", () => {
       const rows = collapse(await render(
         builder,
         [vocabulary("voc-a", "Vocabulary A")],
-        `{{#each controlledVocabularyUsagesByQualifier.may}}<row {{merged}} [{{#each domains}}{{id}}={{property.id}} {{/each}}]>{{/each}}`,
+        `{{#each controlledVocabularyUsagesByQualifier.may}}<row [{{#each domains}}{{id}}={{property.id}} {{/each}}]>{{/each}}`,
         "en", [], properties,
       ));
 
-      expect(rows).toContain("<row true [domain-a=relationship-a domain-b=relationship-b ]>");
-      expect(rows).toContain("<row false [domain-a=relationship-c ]>");
+      expect(rows).toContain("<row [domain-a=relationship-a domain-b=relationship-b ]>");
+      expect(rows).toContain("<row [domain-a=relationship-c ]>");
 
       const html = collapse(await render(
         builder,
@@ -239,14 +239,10 @@ describe("generateDocumentation controlled vocabularies", () => {
         "en", [], properties,
       ));
 
-      // A merged row lists the names and links each domain to its property section.
-      expect(html).toContain("<div>a language</div>");
-      expect(html).toContain("<div>b language</div>");
-      expect(html).toContain('<div><a href="#a.language">Domain A</a></div>');
-      expect(html).toContain('<div><a href="#b.language">Domain B</a></div>');
-      // A row of a single domain links the property and the class profile.
-      expect(html).toContain('<td><a href="#c.other">c other</a></td>');
-      expect(html).toContain('<td><a href="#DomainA">Domain A</a></td>');
+      // Each line links the domain class and the property of that domain.
+      expect(html).toContain('<div><a href="#DomainA">Domain A</a>.<a href="#a.language">b language</a></div>');
+      expect(html).toMatch(/<div><a href="[^"]*">Domain B<\/a>\.<a href="#b\.language">a language<\/a><\/div>/);
+      expect(html).toContain('<div><a href="#DomainA">Domain A</a>.<a href="#c.other">c other</a></div>');
     });
 
     it("Lists all vocabularies of the range in the row and each one once.", async () => {
@@ -289,9 +285,9 @@ describe("generateDocumentation controlled vocabularies", () => {
         `{{> definitions}}{{> controlled-vocabulary-usage-table rows=controlledVocabularyUsagesByQualifier.may}}`,
       ));
 
-      expect(html).toContain("Property domain");
+      expect(html.match(/<th>/g)).toHaveLength(3);
       expect(html.match(/<tr>/g)).toHaveLength(2);
-      expect(html).toMatch(/Domain A<\/a><\/div> <div><a[^>]*>Domain B<\/a>/);
+      expect(html).toMatch(/Domain A<\/a>\.<a[^>]*>coverage<\/a><\/div> <div><a[^>]*>Domain B<\/a>\.<a[^>]*>coverage<\/a>/);
       expect(html).toMatch(/<div><a href="#cv-Vocabulary-B">Vocabulary B<\/a> \(override\)<\/div>/);
       expect(html).not.toContain("Override");
     });
@@ -695,8 +691,8 @@ describe("generateDocumentation controlled vocabularies", () => {
       )).replace(/\s+/g, " ");
     }
 
-    // The domain and the range are separate columns of the row.
-    const DOMAIN_CELL = /<td><a[^>]*>Domain class<\/a><\/td> <td><a[^>]*>Range class<\/a><\/td>/;
+    // The class and the property are in one column, the range is the next one.
+    const DOMAIN_CELL = /<td> <div><a[^>]*>Domain class<\/a>\.<a[^>]*>property<\/a><\/div> <\/td> <td><a[^>]*>Range class<\/a><\/td>/;
 
     it("Shows the domain and the class profile that is the range of the property.", async () => {
       const html = await renderUsageTable(false);

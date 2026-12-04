@@ -1,7 +1,6 @@
 import { PageLayout } from './components/layout/page-layout'
 import { useHashRoute } from './hooks/use-hash-route'
 import { useVocabulariesContext } from './contexts/vocabularies-context'
-import { useVocabularyEditor } from './hooks/use-vocabulary-editor'
 import { useSourceWizard } from './hooks/use-source-wizard'
 import { SearchPage } from './components/source-wizard/search-page'
 import { SourceSelectionPage } from './components/source-wizard/source-selection-page'
@@ -12,7 +11,7 @@ import { Alert, AlertTitle, AlertDescription } from './components/ui/alert'
 import type { ControlledVocabulary } from '@dataspecer/controlled-vocabulary-model'
 import { useTranslation } from 'react-i18next'
 import { useTheme } from 'next-themes'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import { supportedLanguages } from './i18n'
 import { sourceDescriptors } from './sources/registry'
@@ -25,8 +24,8 @@ function App() {
   const { returnTo } = useConfig()
   const wizard = useSourceWizard(screen, navigate)
   const { loading, error, vocabularies, addVocabulary, updateVocabulary, deleteVocabulary } = useVocabulariesContext()
-  const { editingVocabulary, startEditing, startCreating, cancelEditing } = useVocabularyEditor()
-  const [viewingVocabulary, setViewingVocabulary] = useState<ControlledVocabulary | null>(null)
+  // Whether the current view or form was pushed on top of the list in this session.
+  const openedFromList = useRef(false)
   const { t, i18n } = useTranslation()
   const { setTheme } = useTheme()
 
@@ -44,10 +43,29 @@ function App() {
     }
   }, [i18n, setTheme])
 
-  // The vocabulary opened by an `#/edit/<id>` link, or the one chosen in the list.
+  // The vocabulary opened by an `#/edit/<id>` route.
   const vocabularyToEdit = screen === "edit"
     ? vocabularies.find((vocabulary) => vocabulary.id === routeParams.id)
-    : editingVocabulary
+    : undefined
+
+  // The vocabulary opened by a `#/view/<id>` link.
+  const vocabularyToView = screen === "view"
+    ? vocabularies.find((vocabulary) => vocabulary.id === routeParams.id)
+    : undefined
+
+  /**
+   * Returns to the list after a view or a form opened from it. Undoes the push that opened
+   * the screen, so the history has no extra list entry. A screen opened by a link or a
+   * reload has no such entry, so the list replaces it.
+   */
+  const returnToList = () => {
+    if (openedFromList.current) {
+      openedFromList.current = false
+      window.history.back()
+    } else {
+      navigate("list", { replace: true })
+    }
+  }
 
   /** Leaves the form: back to the page we were opened from, otherwise to the list. */
   const leaveForm = () => {
@@ -55,8 +73,7 @@ function App() {
       window.location.href = returnTo
       return
     }
-    cancelEditing()
-    navigate("list")
+    returnToList()
   }
 
   const handleFormConfirm = async (vocabulary: Omit<ControlledVocabulary, 'id' | 'type'>) => {
@@ -78,22 +95,19 @@ function App() {
   const handleFormCancel = leaveForm
 
   const handleEdit = (vocab: ControlledVocabulary) => {
-    startEditing(vocab)
-    navigate("form-empty")
+    openedFromList.current = true
+    navigate("edit", { id: vocab.id })
   }
 
   const handleView = (vocab: ControlledVocabulary) => {
-    setViewingVocabulary(vocab)
-    navigate("view")
+    openedFromList.current = true
+    navigate("view", { id: vocab.id })
   }
 
-  const handleCloseView = () => {
-    setViewingVocabulary(null)
-    navigate("list")
-  }
+  const handleCloseView = returnToList
 
   const handleCreate = () => {
-    startCreating()
+    openedFromList.current = true
     navigate("form-empty")
   }
 
@@ -161,7 +175,7 @@ function App() {
           }}
           onChangeSource={() => navigate("source-selection")}
         />
-      ) : screen === "edit" && !vocabularyToEdit ? (
+      ) : (screen === "edit" && !vocabularyToEdit) || (screen === "view" && !vocabularyToView) ? (
         <Alert variant="destructive">
           <TriangleAlert className="h-4 w-4" />
           <AlertTitle>{t("error.vocabulary-not-found.title")}</AlertTitle>
@@ -173,9 +187,9 @@ function App() {
           onCancel={handleFormCancel}
           onConfirm={handleFormConfirm}
         />
-      ) : screen === "view" && viewingVocabulary ? (
+      ) : screen === "view" && vocabularyToView ? (
         <VocabularyViewPage
-          vocabulary={viewingVocabulary}
+          vocabulary={vocabularyToView}
           onClose={handleCloseView}
         />
       ) : screen === "form-prefilled" && wizard.state.metadata !== null ? (
@@ -185,7 +199,11 @@ function App() {
           onBack={() => navigate("search")}
           onCancel={() => {
             wizard.reset()
-            handleFormCancel()
+            if (returnTo) {
+              leaveForm()
+            } else {
+              navigate("list")
+            }
           }}
           onConfirm={(vocabulary) => {
             addVocabulary(vocabulary)
