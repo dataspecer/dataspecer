@@ -9,7 +9,7 @@ import type {
   VocabularyMetadata,
 } from "../types"
 import type { EuRecord } from "./detail"
-import { carriesSkos } from "./distribution"
+import { carriesSkos, PLAIN_IDENTIFIER } from "./distribution"
 import { PREFIXES } from "./listing"
 
 /**
@@ -52,7 +52,7 @@ LIMIT ${SAMPLED_VALUES}`
  * a plain name and so could not be a part of the IRI.
  */
 export function authorityListIri(identifier: string): string | null {
-  return /^[A-Za-z0-9._-]+$/.test(identifier) ? `${AUTHORITY_LIST_IRI}${identifier}` : null
+  return PLAIN_IDENTIFIER.test(identifier) ?`${AUTHORITY_LIST_IRI}${identifier}` : null
 }
 
 /**

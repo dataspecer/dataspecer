@@ -27,6 +27,53 @@ const FORMAT_ORDER = [...RDF_FORMATS, FORMAT_NAMES.CSV, FORMAT_NAMES.XML, FORMAT
 const VARIANT_ORDER = ["SKOS_CORE", "SKOS_AP_EU", "SKOS_AP_ACT"]
 
 /**
+ * What an identifier of a vocabulary in the catalog looks like when it can be a part of an address.
+ */
+export const PLAIN_IDENTIFIER = /^[A-Za-z0-9._-]+$/
+
+/**
+ * Start of the stable addresses of the files of the distributions at the Publications Office.
+ * The address of a file is this, the identifier of the vocabulary, a folder and the name of the file. 
+ * It does not name a version of the file, so it is not tied to one.
+ */
+const STABLE_DISTRIBUTION_URL = "https://publications.europa.eu/resource/distribution/"
+
+/**
+ * The folders of the stable addresses of the SKOS files, by the ending of the name of the file.
+ */
+const STABLE_FOLDERS: ReadonlyArray<readonly [suffix: string, folder: string]> = [
+  ["-skos.rdf", "rdf/skos_core"],
+  ["-skos-ap-act.rdf", "rdf/skos_ap_act"],
+  ["-skos-ap-eu.rdf", "rdf/skos_ap_eu"],
+]
+
+/**
+ * The stable address at the Publications Office of the SKOS file that the address from the catalog is the download
+ * handler of (its parameter fileName names the file). Null when the address is not of the handler, names no file or
+ * a file that is not one of the SKOS files, or when the identifier of the vocabulary cannot be a part of an address.
+ * - identifier = identifier of the vocabulary in the catalog, such as "planned-availability"
+ */
+export function stableDistributionUrl(identifier: string, catalogUrl: string): string | null {
+  if (!PLAIN_IDENTIFIER.test(identifier)) {
+    return null
+  }
+  let handlerUrl: URL
+  try {
+    handlerUrl = new URL(catalogUrl)
+  } catch {
+    return null
+  }
+  const fileName = handlerUrl.searchParams.get("fileName")
+  if (!handlerUrl.pathname.endsWith("/euvoc-download-handler") || fileName === null) {
+    return null
+  }
+  const folder = STABLE_FOLDERS.find(([suffix]) => fileName.endsWith(suffix))?.[1]
+  return folder === undefined
+    ? null
+    : `${STABLE_DISTRIBUTION_URL}${identifier}/${folder}/${encodeURIComponent(fileName)}`
+}
+
+/**
  * Short name of the format of a distribution, such as "RDF/XML".
  * - fileTypeIri = IRI of the file type, undefined when the distribution has none
  */
