@@ -68,6 +68,17 @@ describe("chooseDistribution", () => {
     expect(chooseDistribution([...rows].reverse())).toEqual(chooseDistribution(rows))
   })
 
+  test("chooses the SKOS file over an XML file of the same format when the titles name the variant with spaces", () => {
+    const rows: SparqlRow[] = [
+      ...distributionRows("a", "Dataset status XML distribution", "RDF_XML", "https://example.org/status.xml"),
+      ...distributionRows("b", "Dataset status SKOS AP distribution", "RDF_XML", "https://example.org/status-ap.rdf"),
+      ...distributionRows("c", "Dataset status SKOS CORE distribution", "RDF_XML", "https://example.org/status.rdf"),
+    ]
+    expect(chooseDistribution(rows)?.accessUrl).toBe("https://example.org/status.rdf")
+    expect(chooseDistribution(rows.filter((row) => row.distribution.value !== `${DISTRIBUTION}c`))?.accessUrl)
+      .toBe("https://example.org/status-ap.rdf")
+  })
+
   test("merges the rows of a distribution, which come one per title", () => {
     const rows: SparqlRow[] = [
       distributionRows("a", "Countries SKOS_CORE distribution", "RDF_XML")[0],

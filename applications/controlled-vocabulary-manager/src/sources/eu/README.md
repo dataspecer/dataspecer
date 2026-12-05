@@ -24,7 +24,7 @@ Search covers the English and Czech titles only, since only those are loaded for
 
 ## Distributions
 The user does not choose a distribution: `chooseDistribution` (`detail.ts`) picks the best one.
-- Rank: RDF/XML, Turtle, generic `RDF`, CSV, XML, JSON, then others (ZIP, XLS, …). Among files of one format the title decides: `SKOS_CORE`, `SKOS_AP_EU`, `SKOS_AP_ACT`, then others, then by IRI. So the chosen one is usually the `SKOS_CORE` RDF/XML file. A distribution without any address is not chosen; a record with none gets the `noDistribution` warning (a named authority list still gets its scheme IRI and pattern).
+- Rank: RDF/XML, Turtle, generic `RDF`, CSV, XML, JSON, then others (ZIP, XLS, …). Among files of one format the title decides: `SKOS_CORE`, `SKOS_AP_EU`, `SKOS_AP_ACT`, then others, then by IRI. The catalogue writes the variant with underscores in most titles and with spaces in others (`SKOS CORE`, and `SKOS AP` for the profile for acts), so underscores are read as spaces. The XML file of a vocabulary is typed RDF/XML like its SKOS files but has no variant in its title, so it ranks after them. So the chosen one is usually the `SKOS_CORE` RDF/XML file. A distribution without any address is not chosen; a record with none gets the `noDistribution` warning (a named authority list still gets its scheme IRI and pattern).
 - Only RDF/XML, Turtle and RDF carry SKOS (`conformsToSkos` true). Any other format gives false and the vocabulary is referenced by the file address.
 - Nothing is read from the file; only its addresses are taken.
 

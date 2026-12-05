@@ -22,9 +22,12 @@ const FORMAT_ORDER = [...RDF_FORMATS, FORMAT_NAMES.CSV, FORMAT_NAMES.XML, FORMAT
 
 /**
  * Parts of the titles of the distributions that tell the variant of SKOS of an RDF file, from the most
- * to the least suitable one: plain SKOS, then the application profiles of SKOS of the EU.
+ * to the least suitable one: plain SKOS, then the application profiles of SKOS of the EU. They are matched
+ * with the underscores of the titles read as spaces, since the catalog writes both "SKOS_CORE" and "SKOS CORE".
+ * A title that only says "SKOS AP" names the profile for acts, the only one of the two the catalog does not
+ * tell apart.
  */
-const VARIANT_ORDER = ["SKOS_CORE", "SKOS_AP_EU", "SKOS_AP_ACT"]
+const VARIANT_ORDER = [/\bSKOS CORE\b/, /\bSKOS AP EU\b/, /\bSKOS AP( ACT)?\b/]
 
 /**
  * What an identifier of a vocabulary in the catalog looks like when it can be a part of an address.
@@ -100,7 +103,7 @@ export function formatRank(format: string): number {
  * The English title is used, or the first one when there is none. A title that names no variant is the last.
  */
 export function variantRank(title: LanguageString): number {
-  const text = title.en ?? Object.values(title)[0] ?? ""
-  const index = VARIANT_ORDER.findIndex((variant) => text.includes(variant))
+  const text = (title.en ?? Object.values(title)[0] ?? "").replaceAll("_", " ")
+  const index = VARIANT_ORDER.findIndex((variant) => variant.test(text))
   return index === -1 ? VARIANT_ORDER.length : index
 }

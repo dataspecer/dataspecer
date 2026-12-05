@@ -97,6 +97,25 @@ describe("variantRank", () => {
     expect(rank("SKOS_AP_ACT")).toBeLessThan(rank("IMMC_V3"))
   })
 
+  test("reads the variant written with spaces as the one written with underscores", () => {
+    const rank = (title: string) => variantRank({ en: `Dataset status ${title} distribution` })
+    expect(rank("SKOS CORE")).toBe(rank("SKOS_CORE"))
+    expect(rank("SKOS AP EU")).toBe(rank("SKOS_AP_EU"))
+    expect(rank("SKOS AP ACT")).toBe(rank("SKOS_AP_ACT"))
+    expect(rank("SKOS CORE")).toBeLessThan(rank("SKOS AP EU"))
+  })
+
+  test("reads a title with only SKOS AP as the profile for acts", () => {
+    const rank = (title: string) => variantRank({ en: `Scoring ${title} distribution` })
+    expect(rank("SKOS AP")).toBe(rank("SKOS_AP_ACT"))
+    expect(rank("SKOS AP")).toBeGreaterThan(rank("SKOS_AP_EU"))
+    expect(rank("SKOS AP")).toBeLessThan(rank("XML"))
+  })
+
+  test("ranks the XML distribution after every SKOS variant", () => {
+    expect(variantRank({ en: "Dataset status XML distribution" })).toBe(3)
+  })
+
   test("falls back to the first title when there is no English one", () => {
     expect(variantRank({ cs: "Země SKOS_CORE distribuce" })).toBe(0)
   })
