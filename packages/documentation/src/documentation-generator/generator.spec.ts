@@ -84,6 +84,30 @@ describe("semantic documentation links", () => {
   });
 });
 
+describe("generateDocumentation hierarchy", () => {
+
+  // An imported entity can be identified by its IRI, which the profile of it can share.
+  it("Resolves a profiled class profile by id even when the profile has that value as IRI.", async () => {
+    const iri = "https://example.com/vocabulary#Location";
+    const nested = createBuilder();
+    const profiled = nested.class({ id: iri, iri, name: { en: "Location" } });
+    const builder = createBuilder();
+    builder.class({ id: "profile", iri }).profile(profiled);
+
+    const html = await render(
+      builder,
+      [],
+      `{{> definitions}}{{#each semanticEntitiesByType.classProfiles}}{{> class-profile}}{{/each}}`,
+      "en",
+      [{ builder: nested, documentationUrl: "https://example.com/nested/" }],
+    );
+
+    expect(html.match(/profiles class profile/g)).toHaveLength(1);
+    expect(html).toContain('<a href="https://example.com/nested/#Location">Location</a>');
+  });
+
+});
+
 describe("generateDocumentation controlled vocabularies", () => {
 
   it("Lists own assignments of a class profile with the vocabulary and qualifier.", async () => {
