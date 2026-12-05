@@ -1,7 +1,6 @@
 import * as N3 from "n3";
 import { expect, test } from "vitest";
 import {
-  controlledVocabulariesToDcatCatalog,
   controlledVocabularyDatasetIri,
   parseControlledVocabularyCatalog,
   writeControlledVocabularyCatalogQuads,
@@ -12,6 +11,14 @@ const CATALOG_IRI = "http://example.com/catalog";
 
 function vocabulary(overrides: Partial<ControlledVocabulary> & { id: string }): ControlledVocabulary {
   return { ...DEFAULT_CONTROLLED_VOCABULARY, ...overrides };
+}
+
+function catalogToTurtle(catalogIri: string, vocabularies: ControlledVocabulary[]): Promise<string> {
+  const writer = new N3.Writer();
+  writeControlledVocabularyCatalogQuads(writer, catalogIri, vocabularies);
+  return new Promise((resolve, reject) => {
+    writer.end((error, result) => (error ? reject(error) : resolve(result!)));
+  });
 }
 
 function turtleToQuads(turtle: string): N3.Quad[] {
@@ -39,7 +46,7 @@ test("Round-trips controlled vocabularies with no prior iri through a DCAT catal
     }),
   ];
 
-  const turtle = await controlledVocabulariesToDcatCatalog(CATALOG_IRI, original);
+  const turtle = await catalogToTurtle(CATALOG_IRI, original);
   const parsed = parseControlledVocabularyCatalog(turtleToQuads(turtle));
 
   expect(parsed).toHaveLength(original.length);
@@ -61,7 +68,7 @@ test("Round-trips controlled vocabularies with no prior iri through a DCAT catal
 });
 
 test("Writes dct:conformsTo skos only for vocabularies that conform to SKOS.", async () => {
-  const turtle = await controlledVocabulariesToDcatCatalog(CATALOG_IRI, [
+  const turtle = await catalogToTurtle(CATALOG_IRI, [
     vocabulary({ id: "skos", references: "http://example.com/scheme", conformsToSkos: true }),
     vocabulary({ id: "other", references: "http://example.com/download", conformsToSkos: false }),
   ]);
@@ -74,7 +81,7 @@ test("Writes dct:conformsTo skos only for vocabularies that conform to SKOS.", a
 });
 
 test("Writes each title with its language tag.", async () => {
-  const turtle = await controlledVocabulariesToDcatCatalog(CATALOG_IRI, [
+  const turtle = await catalogToTurtle(CATALOG_IRI, [
     vocabulary({ id: "voc-1", title: { cs: "Stát", en: "Country", de: "" } }),
   ]);
 
@@ -141,7 +148,7 @@ test("A vocabulary with an existing iri keeps it through export instead of minti
     iri: importedIri,
   });
 
-  const turtle = await controlledVocabulariesToDcatCatalog(CATALOG_IRI, [original]);
+  const turtle = await catalogToTurtle(CATALOG_IRI, [original]);
   const parsed = parseControlledVocabularyCatalog(turtleToQuads(turtle));
 
   expect(parsed).toHaveLength(1);

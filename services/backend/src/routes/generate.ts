@@ -1,4 +1,4 @@
-import { CONTROLLED_VOCABULARY_MODEL, LOCAL_PACKAGE } from "@dataspecer/core-v2/model/known-models";
+import { LOCAL_PACKAGE } from "@dataspecer/core-v2/model/known-models";
 import { CoreResourceReader } from "@dataspecer/core/core/core-reader";
 import { LanguageString } from "@dataspecer/core/core";
 import { InputStream } from "@dataspecer/core/io/stream/input-stream";
@@ -61,24 +61,6 @@ async function generateArtifacts(
   previewBaseUrl: string | null = null,
 ) {
   const allModels = await getModelsForPackage(packageIri, modelRepository);
-
-  // TODO: do we want to include the CVs from nested packages?
-  // Controlled vocabularies are project-wide, not tied to any one
-  // specification - if the requested package is a nested specification (not
-  // the project root), its own subtree does not include sibling CV models.
-  // Fetch the whole project's models too and merge in what the DCAT catalog
-  // generator needs (see specification.ts's writeDcatCatalog).
-  const projectIri = await modelRepository.getProjectIri(packageIri);
-  if (projectIri && projectIri !== packageIri) {
-    const projectModels = await getModelsForPackage(projectIri, modelRepository);
-    const projectModelEntities = (projectModels[PROJECT_MODEL_ID] ?? {}) as Record<string, ProjectModelEntity>;
-    allModels[PROJECT_MODEL_ID] = { ...projectModelEntities, ...allModels[PROJECT_MODEL_ID] };
-    for (const [modelId, entity] of Object.entries(projectModelEntities)) {
-      if (entity.modelType === CONTROLLED_VOCABULARY_MODEL) {
-        allModels[modelId] ??= projectModels[modelId]!;
-      }
-    }
-  }
 
   const { store, dataSpecifications } = getDataSpecificationWithModels(packageIri, allModels);
   const generator = new DefaultArtifactBuilder(store as CoreResourceReader, dataSpecifications, [configuration.configuration ?? {}], fetch, allModels);

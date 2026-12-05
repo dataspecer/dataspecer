@@ -4,7 +4,7 @@ This package provides implementation of [DSV](https://w3id.org/dsv#).
 
 ## Controlled vocabularies
 
-A `dsv.ttl` document can reference two CV-related things: the CV catalog itself (a [DCAT](https://www.w3.org/TR/vocab-dcat-3/) catalog of `dcat:Dataset` records, one per controlled vocabulary) and `dsv-cv:Assignment`s (linking a class profile to a CV entry, with a usage expectation and an optional `dct:replaces` override). Both are embedded in the same document so it's self-contained for import, in addition to the catalog also being published standalone as `controlled_vocabulary_catalog.ttl` for the whole project.
+A `dsv.ttl` document can reference two CV-related things: the CV catalog itself (a [DCAT](https://www.w3.org/TR/vocab-dcat-3/) catalog of `dcat:Dataset` records, one per controlled vocabulary) and `dsv-cv:Assignment`s (linking a class profile to a CV entry, with a usage expectation and an optional `dct:replaces` override). Both are embedded in the same document so it's self-contained for import.
 
 The assignment terms come from the controlled vocabularies extension of DSV, [DSV-CV](https://mff-uk.github.io/data-specification-vocabulary/dsv/cv/):
 
@@ -30,7 +30,6 @@ An assignment has `dsv-cv:classProfile`, `dsv-cv:controlledVocabulary` and `dsv-
 3. [`generateDsvApplicationProfile`](../specification/src/utils.ts) → [`createDataSpecificationVocabulary`](./src/semantic-model/dsv-api-v2.ts) merges *all* CV model descriptions (not just the embedded ones) into the entity containers fed to [`createContext`](./src/semantic-model/entity-model-to-dsv.ts) — this is what lets a class profile's assignment resolve a CV owned by a different (e.g. nested) package, purely in-memory, within one export call.
 4. `entityToIri`'s CV branch mints each reference as `entity.iri ?? controlledVocabularyDatasetIri(ownerCatalogIri, entity.id)` — reusing a previously-imported CV's own IRI when it has one (kept stable across exports), otherwise deriving one deterministically from its owning catalog. This is what `writeControlledVocabularyAssignments` writes into `dsv-cv:controlledVocabulary`.
 5. [`dsvToRdf`](./src/semantic-model/dsv-to-rdf.ts) writes the conceptual model as usual, then — if given `controlledVocabularies`/`controlledVocabularyCatalogIri` — calls `writeControlledVocabularyCatalogQuads` on the *same* `N3.Writer` before finalizing, merging the embedded catalog's `dcat:Dataset` records into the one document.
-6. Separately, `writeDcatCatalog` (in `specification.ts`) produces the standalone, whole-project `controlled_vocabulary_catalog.ttl` via the same writer, just with every CV in the project rather than one package's own.
 
 ### Import
 

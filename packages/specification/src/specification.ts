@@ -2,7 +2,7 @@ import type { AllConfiguration } from "./all-configuration.ts";
 import type { ConfigurationChain } from "@dataspecer/core/configuration";
 import { resolveDataSpecificationConfig } from "@dataspecer/core/data-specification/configuration";
 import { getSpecificationConfigurationChain } from "./configuration.ts";
-import { controlledVocabulariesToDcatCatalog, controlledVocabularyCatalogIri, controlledVocabularyDatasetIri, type ControlledVocabulary } from "@dataspecer/controlled-vocabulary-model";
+import { controlledVocabularyCatalogIri, type ControlledVocabulary } from "@dataspecer/controlled-vocabulary-model";
 import { CONTROLLED_VOCABULARY_MODEL, LOCAL_PACKAGE, LOCAL_SEMANTIC_MODEL, QUERYABLE_MODEL, V1, VISUAL_MODEL } from "@dataspecer/core-v2/model/known-models";
 import { getSemanticModelMainEntity, isMainSemanticModelEntity, isSemanticModelClass, isSemanticModelGeneralization, isSemanticModelRelationship, SemanticModelEntity, type MainSemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
 import { isModelProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
@@ -136,42 +136,6 @@ export interface GenerateSpecificationOptions {
    * Must end with a slash.
    */
   subdirectory?: string;
-}
-
-/**
- * Writes a DCAT catalog of every controlled vocabulary model found in
- * `projectModel` to `fileName`. Returns whether anything was written - false
- * when there are no controlled vocabularies in the project, in which case
- * the caller should not register the file anywhere.
- */
-export async function writeDcatCatalog(
-  projectModel: Record<string, ProjectModelEntity>,
-  allModels: Record<string, EntityRecord>,
-  writeFile: (path: string, data: string) => Promise<void>,
-  fileName: string,
-  catalogIri: string,
-  controlledVocabularyCatalogIris: Map<string, string> = new Map(),
-): Promise<boolean> {
-  const vocabularies = Object.values(projectModel)
-    .filter((entity) => entity.modelType === CONTROLLED_VOCABULARY_MODEL)
-    .map((entity) => allModels[entity.id]?.[entity.id] as ControlledVocabulary | undefined)
-    .filter((vocabulary): vocabulary is ControlledVocabulary => vocabulary !== undefined)
-    // A vocabulary without an IRI of its own is named after the catalog of the package
-    // owning it, the same way class profile assignments reference it.
-    .map((vocabulary) => {
-      const ownerCatalogIri = controlledVocabularyCatalogIris.get(vocabulary.id);
-      return vocabulary.iri === null && ownerCatalogIri !== undefined
-        ? { ...vocabulary, iri: controlledVocabularyDatasetIri(ownerCatalogIri, vocabulary.id) }
-        : vocabulary;
-    });
-
-  if (vocabularies.length === 0) {
-    return false;
-  }
-
-  const catalog = await controlledVocabulariesToDcatCatalog(catalogIri, vocabularies);
-  await writeFile(fileName, catalog);
-  return true;
 }
 
 /**
@@ -418,8 +382,7 @@ export async function generateSpecification(packageId: string, context: Generate
   // directly owns, mirroring how it never duplicates a nested specification's
   // own class profiles either. Other CVs it references (owned by a nested
   // specification) are resolved via controlledVocabularyCatalogIris above,
-  // but described in full only in that nested specification's own dsv.ttl -
-  // or, project-wide, in the standalone controlled_vocabulary_catalog.ttl.
+  // but described in full only in that nested specification's own dsv.ttl.
   const ownCatalogIri = controlledVocabularyCatalogIri(baseIri, packageId);
   const vocabulariesToEmbed = Array.from(controlledVocabularyOwningPackage.entries())
     .filter(([, ownerPackageId]) => ownerPackageId === packageId)
@@ -707,34 +670,6 @@ export async function generateSpecification(packageId: string, context: Generate
         URL: url,
       },
     ];
-  }
-
-  // Write a DCAT catalog of every controlled vocabulary in the project
-  {
-    const fileName = "controlled_vocabulary_catalog.ttl";
-    const url = urls.artifactUrl(fileName);
-    const wrote = await writeDcatCatalog(projectModel, allModels, writeFile, fileName, ownCatalogIri, controlledVocabularyCatalogIris);
-    if (wrote) {
-      const descriptor = {
-        iri: null,
-        url,
-
-        role: dsvMetadataWellKnown.role.vocabulary,
-        formatMime: dsvMetadataWellKnown.formatMime.turtle,
-        additionalRdfTypes: [],
-
-        conformsTo: [dsvMetadataWellKnown.conformsTo.dcat],
-      } satisfies ResourceDescriptor;
-      APHasResource?.push(descriptor);
-
-      externalArtifacts["catalog"] = [
-        ...(externalArtifacts["catalog"] ?? []),
-        {
-          type: fileName,
-          URL: url,
-        },
-      ];
-    }
   }
 
   // Generate all SVGs. Because we do not know which svg belongs to which model,
