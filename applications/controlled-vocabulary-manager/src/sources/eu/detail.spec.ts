@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest"
 import type { SparqlRow, SparqlTerm } from "../sparql-client"
-import { buildRecord, chooseDistribution, distributionsQuery, recordQuery } from "./detail"
+import type { ChosenDistribution } from "../sparql-source"
+import { buildRecord, chooseDistribution, distributionsQuery, recordQuery, withStableUrls } from "./detail"
 
 const FILE_TYPE = "http://publications.europa.eu/resource/authority/file-type/"
 const DATASET_TYPE = "http://publications.europa.eu/resource/authority/dataset-type/"
@@ -82,6 +83,42 @@ describe("chooseDistribution", () => {
   })
 })
 
+describe("withStableUrls", () => {
+  const HANDLER = "https://op.europa.eu/o/opportal-service/euvoc-download-handler?cellarURI=&fileName="
+  const STABLE = "https://publications.europa.eu/resource/distribution/planned-availability/rdf/skos_core/planned-availability-skos.rdf"
+  const chosen = (overrides: Partial<ChosenDistribution> = {}): ChosenDistribution => ({
+    format: "RDF/XML",
+    accessUrl: `${HANDLER}planned-availability-skos.rdf`,
+    downloadUrl: `${HANDLER}planned-availability-skos.rdf`,
+    ...overrides,
+  })
+
+  test("replaces the access and download address of a SKOS file", () => {
+    expect(withStableUrls(chosen(), "planned-availability")).toEqual({ format: "RDF/XML", accessUrl: STABLE, downloadUrl: STABLE })
+  })
+
+  test("keeps a distribution without a download address without one", () => {
+    expect(withStableUrls(chosen({ downloadUrl: null }), "planned-availability")).toEqual({ format: "RDF/XML", accessUrl: STABLE, downloadUrl: null })
+  })
+
+  test("builds the address from the download address when the access address differs", () => {
+    const distribution = chosen({ accessUrl: "https://example.org/page" })
+    expect(withStableUrls(distribution, "planned-availability")?.accessUrl).toBe(STABLE)
+  })
+
+  test("leaves the distribution as it is when there is nothing to build the address from", () => {
+    const other = chosen({ accessUrl: `${HANDLER}planned-availability.xml`, downloadUrl: `${HANDLER}planned-availability.xml` })
+    expect(withStableUrls(other, "planned-availability")).toBe(other)
+    expect(withStableUrls(chosen(), null)).toEqual(chosen())
+    expect(withStableUrls(null, "planned-availability")).toBeNull()
+  })
+
+  test("leaves a distribution that is not in an RDF format as it is", () => {
+    const csv = chosen({ format: "CSV" })
+    expect(withStableUrls(csv, "planned-availability")).toBe(csv)
+  })
+})
+
 describe("buildRecord", () => {
   test("reads the title, the page, the identifier and the type of the record and chooses the distribution", () => {
     const record = buildRecord(
@@ -100,6 +137,16 @@ describe("buildRecord", () => {
       identifier: "country",
       isNamedAuthorityList: true,
     })
+  })
+
+  test("gives the chosen SKOS file its stable address", () => {
+    const url = "https://op.europa.eu/o/opportal-service/euvoc-download-handler?cellarURI=&fileName=countries-skos.rdf"
+    const record = buildRecord(
+      [{ identifier: literal("country") }],
+      distributionRows("core", "Countries SKOS_CORE distribution", "RDF_XML", url),
+    )
+    const stable = "https://publications.europa.eu/resource/distribution/country/rdf/skos_core/countries-skos.rdf"
+    expect(record.distribution).toEqual({ format: "RDF/XML", accessUrl: stable, downloadUrl: stable })
   })
 
   test("prefers the page to the landing page for the documentation", () => {

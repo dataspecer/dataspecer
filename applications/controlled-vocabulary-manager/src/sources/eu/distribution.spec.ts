@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { carriesSkos, formatName, formatRank, variantRank } from "./distribution"
+import { carriesSkos, formatName, formatRank, stableDistributionUrl, variantRank } from "./distribution"
 
 const FILE_TYPE = "http://publications.europa.eu/resource/authority/file-type/"
 
@@ -31,6 +31,52 @@ describe("carriesSkos", () => {
     for (const format of ["CSV", "XML", "ZIP", "XLS", "XLSX", "JSON", "HTML", "Other"]) {
       expect(carriesSkos(format)).toBe(false)
     }
+  })
+})
+
+describe("stableDistributionUrl", () => {
+  const handler = (fileName: string, cellarUri = "") =>
+    `https://op.europa.eu/o/opportal-service/euvoc-download-handler?cellarURI=${cellarUri}&fileName=${fileName}`
+  const STABLE = "https://publications.europa.eu/resource/distribution/"
+
+  test("puts each SKOS file in the folder of its variant", () => {
+    expect(stableDistributionUrl("planned-availability", handler("planned-availability-skos.rdf")))
+      .toBe(`${STABLE}planned-availability/rdf/skos_core/planned-availability-skos.rdf`)
+    expect(stableDistributionUrl("country", handler("countries-skos-ap-act.rdf")))
+      .toBe(`${STABLE}country/rdf/skos_ap_act/countries-skos-ap-act.rdf`)
+    expect(stableDistributionUrl("eseg", handler("ESTAT-ESEG2016-skos-ap-eu.rdf")))
+      .toBe(`${STABLE}eseg/rdf/skos_ap_eu/ESTAT-ESEG2016-skos-ap-eu.rdf`)
+  })
+
+  test("uses the file name, which can differ from the identifier", () => {
+    expect(stableDistributionUrl("country", handler("countries-skos.rdf")))
+      .toBe(`${STABLE}country/rdf/skos_core/countries-skos.rdf`)
+  })
+
+  test("gives the same address when the handler address names a version of the file", () => {
+    const versioned = handler("number-fixed-skos.rdf", "http%3A%2F%2Fpublications.europa.eu%2Fresource%2Fcellar%2F2641c082.0001.03%2FDOC_1")
+    expect(stableDistributionUrl("number-fixed", versioned)).toBe(stableDistributionUrl("number-fixed", handler("number-fixed-skos.rdf")))
+  })
+
+  test("encodes the file name", () => {
+    expect(stableDistributionUrl("x", handler("a%20b%2Fc-skos.rdf"))).toBe(`${STABLE}x/rdf/skos_core/a%20b%2Fc-skos.rdf`)
+  })
+
+  test("gives null for a file that is not one of the SKOS files", () => {
+    expect(stableDistributionUrl("x", handler("x.xml"))).toBeNull()
+    expect(stableDistributionUrl("x", handler("x-skos.ttl"))).toBeNull()
+    expect(stableDistributionUrl("x", handler("geonomChanges2021.ttl"))).toBeNull()
+  })
+
+  test("gives null for an address that is not of the download handler or names no file", () => {
+    expect(stableDistributionUrl("x", "https://example.org/x-skos.rdf")).toBeNull()
+    expect(stableDistributionUrl("x", "https://op.europa.eu/o/opportal-service/euvoc-download-handler?cellarURI=")).toBeNull()
+    expect(stableDistributionUrl("x", "not an address")).toBeNull()
+  })
+
+  test("gives null for an identifier that cannot be a part of an address", () => {
+    expect(stableDistributionUrl("a/b", handler("x-skos.rdf"))).toBeNull()
+    expect(stableDistributionUrl("", handler("x-skos.rdf"))).toBeNull()
   })
 })
 
