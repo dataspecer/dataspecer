@@ -1,7 +1,7 @@
 import type { SparqlRow } from "../sparql-client"
 import { assertSafeIri, compareText, firstValue, groupRows, termsOf, toLanguageString } from "../sparql-utils"
 import type { ChosenDistribution, SourceRecord } from "../sparql-source"
-import { formatName, formatRank, variantRank } from "./distribution"
+import { carriesSkos, formatName, formatRank, stableDistributionUrl, variantRank } from "./distribution"
 import { DATASET_TYPE_IRI, NAMED_AUTHORITY_LIST, PREFIXES } from "./listing"
 
 /**
@@ -82,14 +82,32 @@ export function chooseDistribution(rows: SparqlRow[]): ChosenDistribution | null
 }
 
 /**
+ * Gives a SKOS file of the chosen distribution its stable address at the Publications Office
+ * (see {@link stableDistributionUrl}) in place of the address from the catalog, which is often a dead link.
+ * The download address is replaced only when the distribution has one.
+ * The distribution is left as it is when it is not in an RDF format,
+ * when the vocabulary has no identifier, or when the file is not one of the SKOS files.
+ */
+export function withStableUrls(distribution: ChosenDistribution | null, identifier: string | null): ChosenDistribution | null {
+  if (distribution === null || identifier === null || !carriesSkos(distribution.format)) {
+    return distribution
+  }
+  const stableUrl = stableDistributionUrl(identifier, distribution.downloadUrl ?? distribution.accessUrl)
+  return stableUrl === null
+    ? distribution
+    : { ...distribution, accessUrl: stableUrl, downloadUrl: distribution.downloadUrl === null ? null : stableUrl }
+}
+
+/**
  * Builds what the source knows about a record from the rows of {@link recordQuery} and {@link distributionsQuery}.
  */
 export function buildRecord(recordRows: SparqlRow[], distributionRows: SparqlRow[]): EuRecord {
+  const identifier = firstValue(recordRows, "identifier") ?? null
   return {
     title: toLanguageString(termsOf(recordRows, "title")),
     documentationUrl: firstValue(recordRows, "page") ?? firstValue(recordRows, "landingPage") ?? null,
-    distribution: chooseDistribution(distributionRows),
-    identifier: firstValue(recordRows, "identifier") ?? null,
+    distribution: withStableUrls(chooseDistribution(distributionRows), identifier),
+    identifier,
     isNamedAuthorityList: firstValue(recordRows, "type") === `${DATASET_TYPE_IRI}${NAMED_AUTHORITY_LIST}`,
   }
 }

@@ -255,14 +255,10 @@ export async function generateDocumentation(
   // For each qualifier, one entry per property and range, listing all controlled vocabularies connected to them.
   // Property profiles of the same profiled properties are grouped by the property.
   type ControlledVocabularyUsage = {
-    // The first relationship of the row, used for the name and link of the property in a row of a single domain.
+    // The first relationship of the row.
     property: RelationshipLike;
-    // Distinct names of the property across the relationships of the row.
-    names: (LanguageString | null)[];
     // Each domain with its relationship, which is the one documenting the property for that domain.
     domains: { id: string; property: RelationshipLike }[];
-    // True when the row has more than one domain.
-    merged: boolean;
     range: string;
     vocabularies: ControlledVocabularyAssignment[];
   };
@@ -283,14 +279,10 @@ export async function generateDocumentation(
       const rows = usageRowsByQualifier.get(assignment.qualifier) ?? new Map<string, ControlledVocabularyUsage>();
       usageRowsByQualifier.set(assignment.qualifier, rows);
       const key = JSON.stringify([propertyKey, range]);
-      const row = rows.get(key) ?? {property: entity, names: [], domains: [], merged: false, range, vocabularies: []};
+      const row = rows.get(key) ?? {property: entity, domains: [], range, vocabularies: []};
       rows.set(key, row);
-      if (!row.names.some(name => getTranslation(name ?? {}, [configuration.language]).translation === getTranslation(end?.name ?? {}, [configuration.language]).translation)) {
-        row.names.push(end?.name ?? null);
-      }
       if (domain && !row.domains.some(item => item.id === domain)) {
         row.domains.push({id: domain, property: entity});
-        row.merged = row.domains.length > 1;
       }
       // The same vocabulary can be assigned through more relationships or class profiles.
       if (!row.vocabularies.some(item => item.vocabulary === assignment.vocabulary)) {

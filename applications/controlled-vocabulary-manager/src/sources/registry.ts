@@ -29,8 +29,8 @@ export const sourceDescriptors: readonly SourceDescriptor[] = [
     url: "https://op.europa.eu/en/web/eu-vocabularies",
     available: true,
     metadataDerivation: {
-      en: "For a named authority list, the vocabulary IRI is derived from the identifier of the record (http://publications.europa.eu/resource/authority/<identifier>), and the IRI pattern from the values of the list found with skos:inScheme. The addresses are taken from the RDF/XML distribution. For the other types of vocabularies, the vocabulary IRI and the IRI pattern must be filled in by hand.",
-      cs: "U pojmenovaného autoritního seznamu se IRI slovníku odvodí z identifikátoru záznamu (http://publications.europa.eu/resource/authority/<identifikátor>) a vzor IRI z hodnot seznamu nalezených pomocí skos:inScheme. Adresy se přebírají z distribuce RDF/XML. U ostatních typů slovníků je třeba IRI slovníku a vzor IRI vyplnit ručně.",
+      en: "For a named authority list, the vocabulary IRI is derived from the identifier of the record (http://publications.europa.eu/resource/authority/<identifier>), and the IRI pattern from the values of the list found with skos:inScheme. The addresses are taken from the RDF/XML distribution; for a SKOS file, the address is built from the identifier and the file name as the stable address of the Publications Office. For the other types of vocabularies, the vocabulary IRI and the IRI pattern must be filled in by hand.",
+      cs: "U pojmenovaného autoritního seznamu se IRI slovníku odvodí z identifikátoru záznamu (http://publications.europa.eu/resource/authority/<identifikátor>) a vzor IRI z hodnot seznamu nalezených pomocí skos:inScheme. Adresy se přebírají z distribuce RDF/XML; u souboru SKOS se adresa sestaví z identifikátoru a názvu souboru jako stálá adresa Úřadu pro publikace. U ostatních typů slovníků je třeba IRI slovníku a vzor IRI vyplnit ručně.",
     },
   },
 ]

@@ -8,12 +8,13 @@ const SCREEN_TO_HASH: Record<Screen, string> = {
   "search": "#/search",
   "form-prefilled": "#/form-prefilled",
   "form-empty": "#/form-empty",
-  "view": "#/view",
+  "view": "#/view/:id",
   "edit": "#/edit/:id",
 };
 
 /** Parameters of the screens that have any. */
 interface ScreenParams {
+  view: { id: string };
   edit: { id: string };
 }
 

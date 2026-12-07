@@ -1,4 +1,4 @@
-import { isSemanticModelGeneralization, isSemanticModelRelationship, SemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
+import { isSemanticModelClass, SemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
 import { clone } from "@dataspecer/core/core";
 import { Position, VisualModel } from "@dataspecer/visual-model";
 
@@ -36,7 +36,7 @@ import { createLayoutAlgorithms, AlgorithmName } from "./layout-algorithms/list-
 import { LayoutAlgorithm } from "./layout-algorithms/layout-algorithms-interfaces.ts";
 import { UserGivenAlgorithmConfigurations } from "./configurations/user-algorithm-configurations.ts";
 import { DefaultAlgorithmConfiguration } from "./configurations/algorithm-configurations.ts";
-import { isSemanticModelRelationshipProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
+import { isSemanticModelClassProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
 export type { AlgorithmName };
 export { AnchorOverrideSetting } from "./explicit-anchors.ts";
 export { placeCoordinateOnGrid, placePositionOnGrid };
@@ -193,7 +193,7 @@ export async function performLayoutOfSemanticModel(
 
 	const outsiders: Record<string, XY | null> = {};
 	Object.keys(semanticModelEntities)
-		.filter(entity => !isPossibleEdge(semanticModelEntities[entity]))
+		.filter(entity => isLayoutNode(semanticModelEntities[entity]))
 		.forEach(identifier => {
 			outsiders[identifier] = null;
 		});
@@ -206,10 +206,12 @@ export async function performLayoutOfSemanticModel(
 	return visualEntitiesPromise;
 }
 
-const isPossibleEdge = (entity: Entity) => {
-	return isSemanticModelRelationship(entity) ||
-					isSemanticModelRelationshipProfile(entity) ||
-					isSemanticModelGeneralization(entity);
+/**
+ * Only classes and class profiles become nodes. Edges are added between them and other
+ * entity types, such as controlled vocabulary assignments, are not drawn.
+ */
+const isLayoutNode = (entity: Entity) => {
+	return isSemanticModelClass(entity) || isSemanticModelClassProfile(entity);
 }
 
 
