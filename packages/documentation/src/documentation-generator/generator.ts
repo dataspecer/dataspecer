@@ -422,6 +422,26 @@ export async function generateDocumentation(
     return iri;
   };
 
+  /**
+   * Finds an entity by its id, or by the given alternative match.
+   * The id takes precedence across all models: an imported entity can be identified by its IRI,
+   * which the profile of it can share, and the profile must not resolve to itself.
+   */
+  function findEntity(id: string, alternativeMatch: (entity: SemanticModelEntity) => boolean): { model: ModelDescription, entity: SemanticModelEntity } | null {
+    for (const model of models) {
+      if (Object.hasOwn(model.entities, id)) {
+        return { model, entity: model.entities[id]! };
+      }
+    }
+    for (const model of models) {
+      const entity = Object.values(model.entities).find(alternativeMatch);
+      if (entity) {
+        return { model, entity };
+      }
+    }
+    return null;
+  }
+
   data['semanticEntity'] =  function(input: string, options: Handlebars.HelperOptions) {
     // todo #1261
     if (input === "https://ofn.gov.cz/zdroj/základní-datové-typy/2020-07-01/text") {
@@ -436,20 +456,8 @@ export async function generateDocumentation(
       return options.fn(text);
     }
 
-    let entity: SemanticModelEntity | null = null;
-    for (const model of models) {
-      if (Object.hasOwn(model.entities, input)) {
-        entity = model.entities[input]!;
-        break;
-      }
-      const entityByIri = Object.values(model.entities).find(entity => entity.iri === input);
-      if (entityByIri) {
-        entity = entityByIri;
-        break;
-      }
-    }
-
-    return entity ? options.fn(entity) : options.inverse(input);
+    const found = findEntity(input, entity => entity.iri === input);
+    return found ? options.fn(found.entity) : options.inverse(input);
   };
 
   function getExternalDocumentationUrl(entity: SemanticModelEntity): string | null {
@@ -496,26 +504,15 @@ export async function generateDocumentation(
       return "https://ofn.gov.cz/základní-datové-typy/2020-07-01/#text";
     }
 
-    let inModel: ModelDescription | null = null;
-    for (const model of models) {
-      if (Object.hasOwn(model.entities, entityId)) {
-        inModel = model;
-        break;
-      }
-      // Hotfix because AP usage links to IRI not to ID
-      // todo inspect
-      const entity = Object.values(model.entities).find(entity => entity.iri === entityId ||
-        ((isSemanticModelRelationship(entity) || isSemanticModelRelationshipProfile(entity)) && entity.ends.some(end => end.iri === entityId))
-      );
-      if (entity) {
-        inModel = model;
-        entityId = entity.id;
-        break;
-      }
-    }
-    const entity = inModel?.entities[entityId];
+    // Hotfix because AP usage links to IRI not to ID
+    // todo inspect
+    const found = findEntity(entityId, entity => entity.iri === entityId ||
+      ((isSemanticModelRelationship(entity) || isSemanticModelRelationshipProfile(entity)) && entity.ends.some(end => end.iri === entityId))
+    );
 
-    if (inModel && entity) {
+    if (found) {
+      const { model: inModel, entity } = found;
+      entityId = entity.id;
       if (inModel.isPrimary) {
         return "#" + getAnchorForLocalEntity(entity);
       } else {
