@@ -18,6 +18,10 @@ The entity is `ControlledVocabulary` (type constant `CONTROLLED_VOCABULARY_TYPE 
 | `distribution` | `accessUrl` (required, may be an endpoint) and `downloadUrl` (`null` unless the data is downloadable) |
 | `iri` | IRI of the vocabulary's DCAT dataset record, `null` until it is imported from RDF (export then generates one deterministically) |
 
+### Assigning to class profiles
+
+A controlled vocabulary is assigned to a class profile by a separate `ControlledVocabularyAssignment` entity. It links the controlled vocabulary entity with the `ClassProfile` entity and carries a usage expectation qualifier (`must`, `at-least-one`, `recommended` or `may`). Assignments are part of the semantic model, not of this package; their interfaces are in [controlled-vocabulary-assignment.ts](../core-v2/src/semantic-model/profile/concepts/controlled-vocabulary-assignment.ts).
+
 ## Files
 
 - `src/concepts/` - the entity, its type constant and defaults.
