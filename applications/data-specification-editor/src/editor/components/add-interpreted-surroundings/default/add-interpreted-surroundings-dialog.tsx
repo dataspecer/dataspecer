@@ -1,15 +1,15 @@
-import { isSemanticModelRelationPrimitive, isSemanticModelRelationship, SemanticModelClass, SemanticModelRelationship, type SemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
+import { isSemanticModelRelationPrimitive, isSemanticModelRelationship, SemanticModelClass, SemanticModelRelationship } from "@dataspecer/core-v2/semantic-model/concepts";
 import { DataPsmClass } from "@dataspecer/core/data-psm/model";
 import { StoreContext } from "@dataspecer/federated-observable-store-react/store";
 import InfoTwoToneIcon from '@mui/icons-material/InfoTwoTone';
-import { Button, Checkbox, DialogActions, Grid, IconButton, ListItem, ListItemIcon, ListItemText, Typography } from "@mui/material";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, Button, Checkbox, DialogActions, Grid, IconButton, ListItem, ListItemIcon, ListItemText, Typography } from "@mui/material";
+import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { dialog } from "../../../dialog";
 import { useDataPsmAndInterpretedPim } from "../../../hooks/use-data-psm-and-interpreted-pim";
 import { useDialog } from "../../../hooks/use-dialog";
 import { useNewFederatedObservableStoreFromSemanticEntities } from "../../../hooks/use-new-federated-observable-store-from-semantic-entities";
-import { ExternalEntityWrapped } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import { groupClassHierarchy, type ExternalSemanticEntity } from "@dataspecer/specification/hierarchical-semantic-aggregator";
 import { ConfigurationContext } from "../../App";
 import { DialogContent, DialogTitle } from "../../detail/common";
 import { PimAssociationToClassDetailDialog } from "../../detail/pim-association-to-class-detail-dialog";
@@ -19,7 +19,7 @@ import { LoadingDialog } from "../../helper/LoadingDialog";
 import { SlovnikGovCzGlossary } from "../../slovnik.gov.cz/SlovnikGovCzGlossary";
 import { AncestorSelectorPanel } from "./ancestor-selector-panel";
 import { AssociationItem } from "./association-item";
-import { ExternalEntityBadge } from "../../entity-badge";
+import { ProfileCreationBadge } from "../../profile-creation-badge";
 
 export interface AddInterpretedSurroundingDialogProperties {
     isOpen: boolean,
@@ -42,32 +42,22 @@ export const AddInterpretedSurroundingsDialog: React.FC<AddInterpretedSurroundin
 
     const {semanticModelAggregator} = React.useContext(ConfigurationContext);
 
-    // For which CIM iris the loading is in progress
-    const [currentCimClassIri, setCurrentCimClassIri] = useState<string>("");
-    const [surroundings, setSurroundings] = useState<Record<string, ExternalEntityWrapped[] | undefined>>({});
+    const [currentClassId, setCurrentClassId] = useState<string>("");
+    const [surroundings, setSurroundings] = useState<Record<string, ExternalSemanticEntity[] | undefined>>({});
 
     const AttributeDetailDialog = useDialog(PimAttributeDetailDialog, ["iri"]);
     const AssociationToClassDetailDialog = useDialog(PimAssociationToClassDetailDialog, ["iri", "parentIri", "orientation"]);
 
-    // Contains store with class hierarchy - resources in the AncestorSelectorPanel
-    const [hierarchyStore, setHierarchyStore] = useState<ExternalEntityWrapped[] | null>(null);
+    const [hierarchyStore, setHierarchyStore] = useState<ExternalSemanticEntity[] | null>(null);
 
-    /**
-     * There can be multiple classes from the class hierarchy. A user can switch between them to select from which
-     * class the user can select attributes and associations.
-     *
-     * ! this is basically going along hierarchy
-     */
-    const switchCurrentCimClassIri = useCallback((newCurrentCimClassIri: string) => {
-        setCurrentCimClassIri(newCurrentCimClassIri);
-        if (!surroundings.hasOwnProperty(newCurrentCimClassIri)) {
-            setSurroundings({...surroundings, [newCurrentCimClassIri]: undefined});
-
-            semanticModelAggregator.getSurroundings(newCurrentCimClassIri).then(result => {
-                setSurroundings({...surroundings, [newCurrentCimClassIri]: result});
-            });
-        }
-    }, [surroundings]);
+    const [loadError, setLoadError] = useState(false);
+    const hierarchyGroups = useMemo(() => hierarchyStore === null ? null : groupClassHierarchy(
+        forPimClassIri,
+        hierarchyStore,
+        semanticModelAggregator.getAggregatedEntities(),
+    ), [hierarchyStore, forPimClassIri, semanticModelAggregator]);
+    const currentGroup = hierarchyGroups?.find(group => group.entity.id === currentClassId);
+    const currentClassIds = useMemo(() => new Set(currentGroup?.classIds ?? []), [currentGroup]);
 
     /**
      * List of selected resources is an array of the selected resource iris and orientation.
@@ -82,38 +72,67 @@ export const AddInterpretedSurroundingsDialog: React.FC<AddInterpretedSurroundin
         }
     };
 
-    // Opens the root class CIM
     useEffect(() => {
+        let active = true;
+        setSelectedResources([]);
+        setSurroundings({});
+        setHierarchyStore(null);
+        setCurrentClassId(forPimClassIri ?? "");
+        setLoadError(false);
         if (isOpen && forPimClassIri) {
-            switchCurrentCimClassIri(forPimClassIri);
-        } else {
-            setSelectedResources([]);
-            setSurroundings({});
+            semanticModelAggregator.getHierarchyForLookup(forPimClassIri).then(hierarchy => {
+                if (active) setHierarchyStore(hierarchy ?? []);
+            }).catch(error => {
+                if (active) {
+                    console.error("Loading class hierarchy failed.", error);
+                    setLoadError(true);
+                }
+            });
         }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isOpen, forPimClassIri]); // change of switchCurrentCimClassIri should not trigger this effect
+        return () => { active = false; };
+    }, [isOpen, forPimClassIri, semanticModelAggregator]);
 
-    const flatSurroundings = useMemo(() => ([...Object.values(surroundings).filter(e => e).flat(1) as ExternalEntityWrapped[], ...(hierarchyStore ?? [])]), [surroundings, hierarchyStore]);
-    const flatSurroundingsEntities = useMemo(() => flatSurroundings.map(wrap => wrap.aggregatedEntity as SemanticModelEntity), [flatSurroundings]);
-    const newStore = useNewFederatedObservableStoreFromSemanticEntities(flatSurroundingsEntities);
+    useEffect(() => {
+        if (!isOpen || !currentGroup) return;
+        setLoadError(false);
+        if (surroundings[currentClassId] !== undefined) return;
+        let active = true;
+        Promise.all(currentGroup.classIds.map(id => semanticModelAggregator.getSurroundings(id))).then(results => {
+            if (!active) return;
+            const entities = new Map<string, ExternalSemanticEntity>();
+            for (const entity of results.flat()) {
+                if (!entities.has(entity.id)) entities.set(entity.id, entity);
+            }
+            setSurroundings(previous => ({ ...previous, [currentClassId]: [...entities.values()] }));
+        }).catch(error => {
+            if (active) {
+                console.error("Loading class surroundings failed.", error);
+                setLoadError(true);
+            }
+        });
+        return () => { active = false; };
+    }, [isOpen, currentGroup, currentClassId, semanticModelAggregator, surroundings]);
 
-    const currentSurroundings = surroundings[currentCimClassIri];
+    const flatSurroundings = useMemo(() => ([...Object.values(surroundings).filter(e => e).flat(1) as ExternalSemanticEntity[], ...(hierarchyStore ?? [])]), [surroundings, hierarchyStore]);
+    const newStore = useNewFederatedObservableStoreFromSemanticEntities(flatSurroundings);
+
+    const currentSurroundings = surroundings[currentClassId];
 
     const attributes = useMemo(() => currentSurroundings
-        ?.filter((entity => isSemanticModelRelationship(entity.aggregatedEntity)) as (entity) => entity is ExternalEntityWrapped<SemanticModelRelationship>)
-        .filter(entity => isSemanticModelRelationPrimitive(entity.aggregatedEntity))
-        .filter(r => r.aggregatedEntity.ends[0].concept === currentCimClassIri)
-        ?? [], [currentSurroundings, currentCimClassIri]);
+        ?.filter((entity => isSemanticModelRelationship(entity)) as (entity) => entity is ExternalSemanticEntity<SemanticModelRelationship>)
+        .filter(entity => isSemanticModelRelationPrimitive(entity))
+        .filter(r => currentClassIds.has(r.ends[0].concept))
+        ?? [], [currentSurroundings, currentClassIds]);
     const forwardAssociations = useMemo(() => currentSurroundings
-        ?.filter((entity => isSemanticModelRelationship(entity.aggregatedEntity)) as (entity) => entity is ExternalEntityWrapped<SemanticModelRelationship>)
-        .filter(r => !isSemanticModelRelationPrimitive(r.aggregatedEntity))
-        .filter(r => r.aggregatedEntity.ends[0].concept === currentCimClassIri)
-        ?? [], [currentSurroundings, currentCimClassIri]);
+        ?.filter((entity => isSemanticModelRelationship(entity)) as (entity) => entity is ExternalSemanticEntity<SemanticModelRelationship>)
+        .filter(r => !isSemanticModelRelationPrimitive(r))
+        .filter(r => currentClassIds.has(r.ends[0].concept))
+        ?? [], [currentSurroundings, currentClassIds]);
     const backwardAssociations = useMemo(() => currentSurroundings
-        ?.filter((entity => isSemanticModelRelationship(entity.aggregatedEntity)) as (entity) => entity is ExternalEntityWrapped<SemanticModelRelationship>)
-        .filter(r => !isSemanticModelRelationPrimitive(r.aggregatedEntity))
-        .filter(r => r.aggregatedEntity.ends[1].concept === currentCimClassIri)
-        ?? [], [currentSurroundings, currentCimClassIri]);
+        ?.filter((entity => isSemanticModelRelationship(entity)) as (entity) => entity is ExternalSemanticEntity<SemanticModelRelationship>)
+        .filter(r => !isSemanticModelRelationPrimitive(r))
+        .filter(r => currentClassIds.has(r.ends[1].concept))
+        ?? [], [currentSurroundings, currentClassIds]);
 
     return <StoreContext.Provider value={newStore}>
         <DialogTitle id="customized-dialog-title" close={close}>
@@ -121,34 +140,38 @@ export const AddInterpretedSurroundingsDialog: React.FC<AddInterpretedSurroundin
         </DialogTitle>
 
         <DialogContent dividers>
+            {loadError && <Alert severity="error" sx={{ mb: 2 }}>{t("loading failed")}</Alert>}
             <Grid container spacing={3}>
                 <Grid item xs={3} sx={{borderRight: theme => "1px solid " + theme.palette.divider}}>
-                    <AncestorSelectorPanel forSemanticClassId={forPimClassIri} selectedAncestorCimIri={currentCimClassIri} selectAncestorCimIri={switchCurrentCimClassIri} hierarchyStore={hierarchyStore} setHierarchyStore={setHierarchyStore} />
+                    <AncestorSelectorPanel selectedClassId={currentClassId} selectClass={setCurrentClassId} groups={loadError && hierarchyGroups === null ? [] : hierarchyGroups} />
                 </Grid>
                 <Grid item xs={9}>
-                    {surroundings[currentCimClassIri] === undefined && <LoadingDialog />}
+                    {!loadError && (hierarchyGroups === null || currentGroup && currentSurroundings === undefined) && <LoadingDialog />}
 
-                    {surroundings[currentCimClassIri] === undefined ||
+                    {currentSurroundings !== undefined &&
                         <>
                             <Typography variant="subtitle1" component="h2">{t('attributes')}</Typography>
-                            {attributes && attributes.map((entity: ExternalEntityWrapped<SemanticModelRelationship>) =>
-                                <ListItem key={entity.aggregatedEntity.id} role={undefined} dense button onClick={toggleSelectedResources(entity.aggregatedEntity.id as string, true)}>
+                            {attributes && attributes.map((entity: ExternalSemanticEntity<SemanticModelRelationship>) =>
+                                <ListItem key={entity.id} role={undefined} dense button onClick={toggleSelectedResources(entity.id as string, true)}>
                                     <ListItemIcon>
                                         <Checkbox
                                             edge="start"
-                                            checked={selectedResources.some(([i, o]) => i === entity.aggregatedEntity.id as string && o)}
+                                            checked={selectedResources.some(([i, o]) => i === entity.id as string && o)}
                                             tabIndex={-1}
                                             disableRipple
                                         />
                                     </ListItemIcon>
-                                    <ListItemText secondary={<Typography variant="body2" color="textSecondary" noWrap title={translateFrom(entity.aggregatedEntity.ends[1].description, i18n.languages)}>{translateFrom(entity.aggregatedEntity.ends[1].description, i18n.languages)}</Typography>}>
-                                        <strong>{translateFrom(entity.aggregatedEntity.ends[1].name, i18n.languages)}</strong>
+                                    <ListItemText secondary={<Typography variant="body2" color="textSecondary" noWrap title={translateFrom(entity.ends[1].description, i18n.languages)}>{translateFrom(entity.ends[1].description, i18n.languages)}</Typography>}>
+                                        <strong>{translateFrom(entity.ends[1].name, i18n.languages)}</strong>
                                         {" "}
-                                        <ExternalEntityBadge entity={entity} />
-                                        <SlovnikGovCzGlossary cimResourceIri={entity.aggregatedEntity.iri as string} />
+                                        <SlovnikGovCzGlossary cimResourceIri={entity.iri as string} />
+                                        {!semanticModelAggregator.getLocalEntity(entity.id) && <ProfileCreationBadge
+                                            label={t("create profile")}
+                                            explanation={t("create profile explanation")}
+                                        />}
                                     </ListItemText>
 
-                                    <IconButton size="small" onClick={event => {AttributeDetailDialog.open({iri: entity.aggregatedEntity.id as string}); event.stopPropagation();}}><InfoTwoToneIcon fontSize="inherit" /></IconButton>
+                                    <IconButton size="small" onClick={event => {AttributeDetailDialog.open({iri: entity.id as string}); event.stopPropagation();}}><InfoTwoToneIcon fontSize="inherit" /></IconButton>
                                 </ListItem>
                             )}
                             {attributes && attributes.length === 0 &&
@@ -156,15 +179,15 @@ export const AddInterpretedSurroundingsDialog: React.FC<AddInterpretedSurroundin
                             }
 
                             <Typography variant="subtitle1" component="h2">{t('associations')}</Typography>
-                            {forwardAssociations && forwardAssociations.map((entity: ExternalEntityWrapped<SemanticModelRelationship>) =>
+                            {forwardAssociations && forwardAssociations.map((entity: ExternalSemanticEntity<SemanticModelRelationship>) =>
                                 <AssociationItem
-                                    key={entity.aggregatedEntity.id}
+                                    key={entity.id}
                                     relationship={entity}
-                                    onClick={toggleSelectedResources(entity.aggregatedEntity.id as string, true)}
-                                    selected={selectedResources.some(([i, o]) => i === entity.aggregatedEntity.id as string && o)}
-                                    onDetail={() => AssociationToClassDetailDialog.open({iri: entity.aggregatedEntity.id as string, parentIri: "todo", orientation: true})}
+                                    createsProfile={!semanticModelAggregator.getLocalEntity(entity.id)}
+                                    onClick={toggleSelectedResources(entity.id as string, true)}
+                                    selected={selectedResources.some(([i, o]) => i === entity.id as string && o)}
+                                    onDetail={() => AssociationToClassDetailDialog.open({iri: entity.id as string, parentIri: "todo", orientation: true})}
                                     orientation={true}
-                                    // @ts-ignore
                                     allEntities={currentSurroundings}
                                 />
                             )}
@@ -174,15 +197,15 @@ export const AddInterpretedSurroundingsDialog: React.FC<AddInterpretedSurroundin
                             }
 
                             <Typography variant="subtitle1" component="h2">{t('backward associations')}</Typography>
-                            {backwardAssociations && backwardAssociations.map((entity: ExternalEntityWrapped<SemanticModelRelationship>) =>
+                            {backwardAssociations && backwardAssociations.map((entity: ExternalSemanticEntity<SemanticModelRelationship>) =>
                                 <AssociationItem
-                                    key={entity.aggregatedEntity.id}
+                                    key={entity.id}
                                     relationship={entity}
-                                    onClick={toggleSelectedResources(entity.aggregatedEntity.id as string, false)}
-                                    selected={selectedResources.some(([i, o]) => i === entity.aggregatedEntity.id as string && !o)}
-                                    onDetail={() => AssociationToClassDetailDialog.open({iri: entity.aggregatedEntity.id as string, parentIri: "todo", orientation: false})}
+                                    createsProfile={!semanticModelAggregator.getLocalEntity(entity.id)}
+                                    onClick={toggleSelectedResources(entity.id as string, false)}
+                                    selected={selectedResources.some(([i, o]) => i === entity.id as string && !o)}
+                                    onDetail={() => AssociationToClassDetailDialog.open({iri: entity.id as string, parentIri: "todo", orientation: false})}
                                     orientation={false}
-                                    // @ts-ignore
                                     allEntities={currentSurroundings}
                                 />
                             )}
@@ -204,11 +227,11 @@ export const AddInterpretedSurroundingsDialog: React.FC<AddInterpretedSurroundin
                     for (const [resource, direction] of selectedResources) {
                         const transformedRelationship = semanticModelAggregator.externalEntityToLocalForSurroundings(
                             forPimClassIri,
-                            flatSurroundings.find(e => e.aggregatedEntity.id === resource) as ExternalEntityWrapped<SemanticModelRelationship>,
+                            flatSurroundings.find(e => e.id === resource) as ExternalSemanticEntity<SemanticModelRelationship>,
                             direction,
                             flatSurroundings
                         );
-                        transformedEntities.push([transformedRelationship.aggregatedEntity.id, direction]);
+                        transformedEntities.push([transformedRelationship.id, direction]);
                     }
                     selected({
                         resourcesToAdd: transformedEntities,

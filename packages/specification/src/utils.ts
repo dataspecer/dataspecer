@@ -1,6 +1,7 @@
+import type { AllConfiguration } from "./all-configuration.ts";
+import type { ConfigurationChain } from "@dataspecer/core/configuration";
 import { isModelProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
 import type { Entity } from "@dataspecer/core-v2";
-import { createDefaultConfigurationModelFromJsonObject } from "@dataspecer/core-v2/configuration-model";
 import { isSemanticModelClass, isSemanticModelRelationship, SemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
 import { isSemanticModelRelationshipProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
 import { isControlledVocabulary, type ControlledVocabulary } from "@dataspecer/controlled-vocabulary-model";
@@ -9,11 +10,9 @@ import type { EntityRecord } from "@dataspecer/core/entity-model";
 import { createSetEntityOperation, generateOperationId, type Transaction } from "@dataspecer/core/operation";
 import { ldesToRdf, profileTransactionsToLdes, vocabularyTransactionsToLdes } from "@dataspecer/data-specification-vocabulary/ldes";
 import * as DataSpecificationVocabulary from "@dataspecer/data-specification-vocabulary/semantic-model";
-import { getMustacheView } from "@dataspecer/documentation";
-import { DOCUMENTATION_MAIN_TEMPLATE_PARTIAL, getPartialDocumentationConfiguration } from "@dataspecer/documentation/configuration";
-import { generateDocumentation } from "@dataspecer/documentation/documentation-generator";
+import { DOCUMENTATION_MAIN_TEMPLATE_PARTIAL, generateDocumentation } from "@dataspecer/documentation";
 import { generateLightweightOwl as generateLightweightOwlInternal } from "@dataspecer/lightweight-owl";
-import { mergeDocumentationConfigurations } from "./documentation/documentation.ts";
+import { resolveSpecificationDocumentationConfig } from "./documentation/documentation.ts";
 import { ModelDescription } from "./model.ts";
 import { GenerateSpecificationContext } from "./specification.ts";
 import { semanticModelsToShacl, shaclToRdf, type SemanticModelsToShaclConfiguration } from "@dataspecer/shacl-v2";
@@ -102,6 +101,9 @@ export async function generateDsvApplicationProfile(
  * objects of the published representation of the model: DSV term profiles
  * for an application profile, OWL classes and properties for a vocabulary.
  *
+ * Controlled vocabularies are referenced the same way as in
+ * {@link generateDsvApplicationProfile}, using their current state.
+ *
  * When no transaction history is available, the current state of the model
  * is published as a single initial transaction.
  */
@@ -111,6 +113,7 @@ export async function generateLdesOperationStream(
   iri: string,
   streamIri: string,
   history: { models: Record<string, EntityRecord>; transactions: Transaction[] } | undefined,
+  controlledVocabularyCatalogIris?: Map<string, string>,
 ): Promise<string> {
   const publishedModelId = forExportModel.id ?? "model";
 
@@ -142,7 +145,16 @@ export async function generateLdesOperationStream(
     }];
   }
 
+  const controlledVocabularies: Record<string, EntityRecord> = {};
+  for (const model of forContextModels) {
+    if (model.id !== null && isModelControlledVocabulary(model.entities)) {
+      controlledVocabularies[model.id] = model.entities;
+    }
+  }
+
   const input = {
+    controlledVocabularies,
+    controlledVocabularyCatalogIris,
     streamIri,
     publishedModelIri: iri,
     models,
@@ -271,15 +283,11 @@ export async function generateHtmlDocumentation(
     prefixMap?: Record<string, string>;
   } = {},
   generatorContext: GenerateSpecificationContext,
+  configurationChain: ConfigurationChain<AllConfiguration>,
 ): Promise<string> {
   const externalArtifacts = options.externalArtifacts ?? {};
 
-  const configuration = createDefaultConfigurationModelFromJsonObject(rootPackage.data as object);
-  const documentationConfiguration = getPartialDocumentationConfiguration(configuration.getRawData());
-  const fullConfiguration = mergeDocumentationConfigurations([
-    generatorContext.defaultDocumentationConfiguration ?? {},
-    documentationConfiguration,
-  ]);
+  const fullConfiguration = resolveSpecificationDocumentationConfig(configurationChain);
 
   const context = {
     label: rootPackage.label ?? {},
@@ -287,25 +295,19 @@ export async function generateHtmlDocumentation(
     externalArtifacts,
     dsv: options.dsv ? JSON.parse(options.dsv) : {},
     prefixMap: options.prefixMap ?? {},
+    v1Context: generatorContext.v1Context ? {
+      context: generatorContext.v1Context,
+      specification: generatorContext.v1Specification,
+      artefact: generatorContext.v1Specification.artefacts.find((a: any) => a.generator === "https://schemas.dataspecer.com/generator/template-artifact"),
+    } : undefined,
   };
 
   return await generateDocumentation(
     context,
     {
+      ...fullConfiguration,
       template: fullConfiguration.partials[DOCUMENTATION_MAIN_TEMPLATE_PARTIAL]!,
       language: options.language ?? "en",
-      partials: fullConfiguration.partials,
     },
-    generatorContext.v1Context
-      ? (adapter) =>
-        getMustacheView(
-          {
-            context: generatorContext.v1Context,
-            specification: generatorContext.v1Specification,
-            artefact: generatorContext.v1Specification.artefacts.find((a: any) => a.generator === "https://schemas.dataspecer.com/generator/template-artifact"),
-          },
-          adapter,
-        )
-      : undefined,
   );
 }

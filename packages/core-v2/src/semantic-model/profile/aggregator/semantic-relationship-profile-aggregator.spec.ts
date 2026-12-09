@@ -97,6 +97,7 @@ describe("SemanticRelationshipProfileAggregator", () => {
     const expected: AggregatedProfiledSemanticModelRelationship = {
       id: "1",
       type: ["relationship-profile", "aggregate"],
+      sources: dependencies,
       ends: [{
         iri: "1-1-iri",
         name: null,
@@ -202,6 +203,7 @@ describe("SemanticRelationshipProfileAggregator", () => {
     } satisfies SemanticModelRelationship, {
       id: "rel-profile-2",
       type: ["relationship-profile", "aggregate"],
+      sources: [],
       ends: [{
         iri: null,
         profiling: [],
@@ -397,6 +399,7 @@ describe("SemanticRelationshipProfileAggregator", () => {
     const expected: AggregatedProfiledSemanticModelRelationship = {
       id: "1",
       type: ["relationship-profile", "aggregate"],
+      sources: [dependencies[0]!, dependencies[2]!, dependencies[1]!],
       ends: [{
         iri: "1-1-iri",
         name: { "": "2-name" },

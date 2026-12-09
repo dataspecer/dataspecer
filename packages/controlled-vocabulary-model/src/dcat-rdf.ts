@@ -108,39 +108,6 @@ export function writeControlledVocabularyCatalogQuads(
 }
 
 /**
- * Serializes a project's controlled vocabularies as a standalone DCAT
- * catalog in Turtle. Each vocabulary becomes a dcat:Dataset - metadata entry
- * about the CV. dct:references points to the CV's skos:ConceptScheme,
- * or to its main download/documentation URL when the CV does not conform to SKOS.
- * dct:conformsTo skos marks the CVs that do conform to SKOS.
- */
-export function controlledVocabulariesToDcatCatalog(
-  catalogIri: string,
-  vocabularies: ControlledVocabulary[],
-): Promise<string> {
-  const writer = new N3.Writer({
-    prefixes: {
-      rdf: RDF_PREFIX,
-      dct: DCT_PREFIX,
-      dcat: DCAT_PREFIX,
-      sh: SHACL_PREFIX,
-    },
-  });
-
-  writeControlledVocabularyCatalogQuads(writer, catalogIri, vocabularies);
-
-  return new Promise((resolve, reject) => {
-    writer.end((error, result) => {
-      if (error) {
-        reject(error);
-      } else {
-        resolve(result!);
-      }
-    });
-  });
-}
-
-/**
  * Parses dcat:Dataset records (and their dcat:Distribution blank nodes) out
  * of a set of quads into ControlledVocabulary entities - the mirror image of
  * writeControlledVocabularyCatalogQuads. Each returned vocabulary gets a

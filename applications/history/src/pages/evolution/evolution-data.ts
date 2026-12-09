@@ -3,8 +3,8 @@ import {
   MergeAggregator,
   VocabularyAggregator,
   type EntityModel,
-  type SemanticModelAggregator,
-} from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+  type SemanticModelAggregatorEditor,
+} from "@dataspecer/specification/hierarchical-semantic-aggregator";
 import { LOCAL_SEMANTIC_MODEL } from "@dataspecer/core-v2/model/known-models";
 import { isSemanticModelClass, isSemanticModelGeneralization, isSemanticModelRelationship, type LanguageString } from "@dataspecer/core-v2/semantic-model/concepts";
 import { isModelProfile, isSemanticModelClassProfile, isSemanticModelRelationshipProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
@@ -333,7 +333,7 @@ function asEntityModel(entities: EntityRecord): EntityModel {
  * which needs a package composition configuration these proof-of-concept
  * projects do not have.
  */
-export function buildAggregatorForModel(models: Record<string, EntityRecord>, modelId: string, visited: Set<string> = new Set()): SemanticModelAggregator {
+export function buildAggregatorForModel(models: Record<string, EntityRecord>, modelId: string, visited: Set<string> = new Set()): SemanticModelAggregatorEditor {
   const entities = models[modelId] ?? {};
   if (!isModelProfile(entities)) {
     return new VocabularyAggregator(asEntityModel(entities));
@@ -434,7 +434,7 @@ export function buildReviewGroups(modelStore: DefaultFrontendModelStore, branche
                 upstreamModelId: sourceModelId,
                 operations: upstreamOperations,
                 profileEntities,
-                buildAggregator: (aggregatedModels) => buildAggregatorForModel(aggregatedModels, sourceModelId),
+                aggregate: (aggregatedModels) => buildAggregatorForModel(aggregatedModels, sourceModelId).getAggregatedEntities(),
               })
             : analyzeEvolution(upstreamBefore, upstreamOperations, profileEntities);
         groups.push({

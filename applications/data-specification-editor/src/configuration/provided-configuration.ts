@@ -1,8 +1,8 @@
 import { useAsyncMemo } from "@/editor/hooks/use-async-memo";
 import { httpFetch } from "@dataspecer/core/io/fetch/fetch-browser";
 import { createDSEModelStore } from "@dataspecer/model-store/implementation";
-import { getDataSpecificationWithModels, type DataSpecification } from "@dataspecer/specification/specification";
-import { ClientConfigurator, DefaultClientConfiguration } from "../configuration";
+import { getDataSpecification, getDataSpecificationWithModels, type DataSpecification } from "@dataspecer/specification/specification";
+import { resolveClientConfig } from "../configuration";
 import { OperationContext } from "../editor/operations/context/operation-context";
 import { Configuration } from "./configuration";
 
@@ -33,6 +33,9 @@ export async function getConfiguration(dataSpecificationIri: string | null, data
   window["modelStore"] = modelStore; // For debugging purposes
 
   const models = modelStore.getAllEntities();
+  const { applicationProfileEditingMode } = resolveClientConfig([
+    getDataSpecification(dataSpecificationIri, models).userPreferences,
+  ]);
 
   const dataSpecification = getDataSpecificationWithModels(
     dataSpecificationIri,
@@ -44,6 +47,11 @@ export async function getConfiguration(dataSpecificationIri: string | null, data
     },
     modelStore.addOperationForTransaction.bind(modelStore),
     modelStore.commitTransaction.bind(modelStore),
+    {
+      canModify: applicationProfileEditingMode !== "read-only",
+      canAddEntities: applicationProfileEditingMode === "create-missing" || applicationProfileEditingMode === "create-profiles",
+      canAddDuplicateProfiles: applicationProfileEditingMode === "create-profiles",
+    },
   );
 
   window["dataSpecification"] = dataSpecification; // For debugging purposes
@@ -61,10 +69,7 @@ export async function getConfiguration(dataSpecificationIri: string | null, data
 }
 
 export function getOperationContext(dataSpecification: DataSpecification): OperationContext {
-  const configurationForContext = ClientConfigurator.merge(
-    DefaultClientConfiguration,
-    ClientConfigurator.getFromObject(dataSpecification.userPreferences)
-  );
+  const configurationForContext = resolveClientConfig([dataSpecification.userPreferences]);
   const operationContext = new OperationContext();
   operationContext.labelRules = {
     languages: [configurationForContext.technicalLabelLanguages],

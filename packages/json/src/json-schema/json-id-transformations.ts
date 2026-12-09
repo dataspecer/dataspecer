@@ -1,9 +1,10 @@
-import { LocalEntityWrapped } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import type { EntityRecord } from "@dataspecer/core/entity-model";
 import { SemanticModelClass } from "@dataspecer/core-v2/semantic-model/concepts";
-import { SemanticModelClassProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
+import type { AggregatedProfiledSemanticModelClass } from "@dataspecer/core-v2/semantic-model/profile/aggregator";
 import { clone } from "@dataspecer/core/core";
 import { StructureModel, StructureModelClass, StructureModelComplexType, StructureModelProperty } from "@dataspecer/generators/structure-model/model";
 import { JsonConfiguration } from "../configuration.ts";
+import type { JsonStructureModelClass } from "../json-structure-model/structure-model-class.ts";
 import { getClassTypeKey } from "../json-ld/json-ld-adapter.ts";
 import type { JsonTypeStructureModelProperty } from "./json-schema-model-adapter.ts";
 
@@ -15,7 +16,7 @@ import type { JsonTypeStructureModelProperty } from "./json-schema-model-adapter
 export function structureModelAddIdAndTypeProperties(
   structure: StructureModel,
   configuration: JsonConfiguration,
-  semanticModel: Record<string, LocalEntityWrapped>,
+  semanticModel: EntityRecord,
 ): StructureModel {
   const result = clone(structure) as StructureModel;
   const classes = result.getClasses();
@@ -37,7 +38,7 @@ export function structureModelAddIdAndTypeProperties(
       !structureClass.isReferenced
     ) {
       if (localClassConfiguration.jsonTypeKeyAlias !== null) {
-        const typeKeyValue = getClassTypeKey(semanticModel[structureClass.pimIri] as LocalEntityWrapped<SemanticModelClass | SemanticModelClassProfile>, structureClass, configuration, structure.jsonLdTypeMapping);
+        const typeKeyValue = getClassTypeKey(semanticModel[structureClass.pimIri] as SemanticModelClass | AggregatedProfiledSemanticModelClass, structureClass, configuration, structure.jsonLdTypeMapping);
 
         const id = new StructureModelProperty();
         id.technicalLabel = localClassConfiguration.jsonTypeKeyAlias;
@@ -60,6 +61,11 @@ export function structureModelAddIdAndTypeProperties(
         if (structureClass.example && structureClass.example.length > 0) {
           idDatatype.dataType.example = structureClass.example as string[];
         }
+        // The id of every instance must satisfy the rules for every value. The rules
+        // for at least one value belong to the property that refers to the class.
+        idDatatype.dataType.controlledVocabularies = structureClass.controlledVocabularies.filter(assignment => assignment.qualifier !== "at-least-one");
+        idDatatype.dataType.requireRecommendedControlledVocabularyValue = false;
+        idDatatype.dataType.restrictToRecommendedControlledVocabulary = structureClass.restrictToRecommendedControlledVocabulary;
 
         const id = new StructureModelProperty();
         id.technicalLabel = localClassConfiguration.jsonIdKeyAlias;
@@ -69,6 +75,7 @@ export function structureModelAddIdAndTypeProperties(
         }
         id.dataTypes = [idDatatype];
         structureClass.properties.unshift(id);
+        (structureClass as JsonStructureModelClass).idPropertyName = localClassConfiguration.jsonIdKeyAlias;
       }
     }
   }

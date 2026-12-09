@@ -1,3 +1,4 @@
+import { DataPsmEntityContent } from "../common/entity-content";
 import React, {memo, useMemo} from "react";
 import {Span, sxStyles} from "../styles";
 import {DataPsmInclude} from "@dataspecer/core/data-psm/model";
@@ -12,9 +13,9 @@ export const DataPsmIncludeItem: React.FC<{iri: string} & RowSlots> = memo((prop
   const {resource: include} = useResource<DataPsmInclude>(props.iri);
   const includedObject = include?.dataPsmIncludes ?? null;
 
-  const thisStartRow = <>
+  const thisStartRow = <DataPsmEntityContent iri={props.iri}>
     <Span sx={sxStyles.include}>{t("includes content of")}{" "}</Span>
-  </>;
+  </DataPsmEntityContent>;
 
   const startRow = props.startRow ? [...props.startRow, thisStartRow] : [thisStartRow];
 
@@ -30,7 +31,7 @@ export const DataPsmIncludeItem: React.FC<{iri: string} & RowSlots> = memo((prop
       {...props}
       iri={includedObject}
       startRow={startRow}
-      icon={<ContentCopyTwoToneIcon style={{verticalAlign: "middle"}} />}
+      icon={<DataPsmEntityContent iri={props.iri}><ContentCopyTwoToneIcon style={{verticalAlign: "middle"}} /></DataPsmEntityContent>}
       {...context}
       iris={iris}
     />

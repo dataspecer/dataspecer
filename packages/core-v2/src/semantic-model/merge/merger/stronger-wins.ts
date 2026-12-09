@@ -1,5 +1,6 @@
+import type { Entity } from "@dataspecer/core/entity-model";
 import { deepEqual } from "@dataspecer/utilities";
-import { isSemanticModelClass, isSemanticModelGeneralization, isSemanticModelRelationship, SemanticModelClass, SemanticModelRelationship, type SemanticModelEntity, type SemanticModelGeneralization } from "../../concepts/index.ts";
+import { isSemanticModelClass, isSemanticModelGeneralization, isSemanticModelRelationship, SemanticModelClass, SemanticModelRelationship, type SemanticModelGeneralization } from "../../concepts/index.ts";
 import { SemanticEntityIdMerger } from "./interface.ts";
 
 function compareVectors(a: number[], b: number[]) {
@@ -17,21 +18,21 @@ function compareVectors(a: number[], b: number[]) {
  * Takes into account only the entity (as a whole) with stronger semantics.
  */
 export class StrongerWinsSemanticEntityIdMerger implements SemanticEntityIdMerger {
-  mergeClasses(classes: SemanticModelClass[]): SemanticModelClass {
+  mergeClasses<T extends SemanticModelClass>(classes: T[]): T {
     const vectors = classes.map((cls) => [
       cls,
       [
         Object.values(cls?.name ?? {}).length, // Number of names
         Object.values(cls?.description ?? {}).length, // Number of descriptions
       ],
-    ]) as [SemanticModelClass, number[]][];
+    ]) as [T, number[]][];
     // Sort as vectors
     vectors.sort((a, b) => compareVectors(a[1], b[1]));
 
     return vectors[0]![0];
   }
 
-  mergeRelationships(relationships: SemanticModelRelationship[]): SemanticModelRelationship {
+  mergeRelationships<T extends SemanticModelRelationship>(relationships: T[]): T {
     const vectors = relationships.map((relationship) => [
       relationship,
       [
@@ -40,7 +41,7 @@ export class StrongerWinsSemanticEntityIdMerger implements SemanticEntityIdMerge
         Object.values(relationship.ends[0]?.name ?? {}).length, // Number of names
         Object.values(relationship.ends[0]?.description ?? {}).length, // Number of descriptions
       ],
-    ]) as [SemanticModelRelationship, number[]][];
+    ]) as [T, number[]][];
 
     // Sort as vectors
     vectors.sort((a, b) => compareVectors(a[1], b[1]));
@@ -48,7 +49,7 @@ export class StrongerWinsSemanticEntityIdMerger implements SemanticEntityIdMerge
     return vectors[0]![0];
   }
 
-  mergeGeneralizations(generalizations: SemanticModelGeneralization[]): SemanticModelGeneralization {
+  mergeGeneralizations<T extends SemanticModelGeneralization>(generalizations: T[]): T {
     const child = new Set(generalizations.map(g => g.child));
     const parent = new Set(generalizations.map(g => g.parent));
 
@@ -60,20 +61,20 @@ export class StrongerWinsSemanticEntityIdMerger implements SemanticEntityIdMerge
     return generalizations[0]!;
   }
 
-  merge(entities: SemanticModelEntity[]): SemanticModelEntity {
-    if (entities.every(isSemanticModelClass)) {
-      return this.mergeClasses(entities as SemanticModelClass[]);
+  merge<T extends Entity>(entities: T[]): T {
+    if (entities.every((entity): entity is T & SemanticModelClass => isSemanticModelClass(entity))) {
+      return this.mergeClasses(entities);
     }
-    if (entities.every(isSemanticModelRelationship)) {
-      return this.mergeRelationships(entities as SemanticModelRelationship[]);
+    if (entities.every((entity): entity is T & SemanticModelRelationship => isSemanticModelRelationship(entity))) {
+      return this.mergeRelationships(entities);
     }
-    if (entities.every(entity => isSemanticModelGeneralization(entity))) {
-      return this.mergeGeneralizations(entities as SemanticModelGeneralization[]);
+    if (entities.every((entity): entity is T & SemanticModelGeneralization => isSemanticModelGeneralization(entity))) {
+      return this.mergeGeneralizations(entities);
     }
     if (entities.every(entity => isSemanticModelClass(entity) || isSemanticModelRelationship(entity))) {
       // At least one of each type
       // This covers cases when one vocabulary defines that something external is an rdfs:Class even though it is a property.
-      return this.mergeRelationships(entities.filter(isSemanticModelRelationship) as SemanticModelRelationship[]);
+      return this.mergeRelationships(entities.filter((entity): entity is T & SemanticModelRelationship => isSemanticModelRelationship(entity)));
     }
 
     let mismatch = false;

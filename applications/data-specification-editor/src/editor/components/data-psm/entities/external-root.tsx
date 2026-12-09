@@ -1,3 +1,4 @@
+import { DataPsmEntityContent } from "../common/entity-content";
 import React, {memo, useMemo} from "react";
 import {Span, sxStyles} from "../styles";
 import {DataPsmExternalRoot} from "@dataspecer/core/data-psm/model";
@@ -14,7 +15,7 @@ export const DataPsmExternalRootItem: React.FC<{
   const {resource: pimClass} = useResource<SemanticModelClass>(dataPsmExternalRoot?.dataPsmTypes[0]);
 
 
-  const thisStartRow = <>
+  const thisStartRow = <DataPsmEntityContent iri={props.iri}>
     {dataPsmExternalRoot &&
         <>
           <LanguageStringUndefineable from={pimClass?.name}>
@@ -31,7 +32,7 @@ export const DataPsmExternalRootItem: React.FC<{
           {/*}*/}
         </>
     }
-  </>;
+  </DataPsmEntityContent>;
 
   const startRow = props.startRow ? [...props.startRow, thisStartRow] : [thisStartRow];
 

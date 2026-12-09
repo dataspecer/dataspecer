@@ -27,6 +27,7 @@ export class ReplaceStructuralClassWithReference implements ComplexOperation {
   }
 
   execute(): void {
+    this.store.assertResourcesEditable(this.structuralClassId, this.owningEntityId);
     const schema = (this.store.readResource(this.referencedDataPsmSchema)) as CoreResource | null;
     const owningEntity = (this.store.readResource(this.owningEntityId)) as CoreResource | null;
 

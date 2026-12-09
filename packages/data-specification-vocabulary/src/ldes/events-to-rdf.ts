@@ -3,9 +3,9 @@ import { DataFactory } from "n3";
 
 import type { OwlClass, OwlProperty } from "@dataspecer/lightweight-owl";
 import { OwlPropertyType } from "@dataspecer/lightweight-owl";
-import type { LanguageString } from "../semantic-model/dsv-model.ts";
+import { isClassProfile, type LanguageString, type TermProfile } from "../semantic-model/dsv-model.ts";
 import { DsvWriter, prettyPrintTurtle } from "../semantic-model/dsv-to-rdf.ts";
-import { DSV } from "../semantic-model/vocabulary.ts";
+import { DSV, DSV_CV_PREFIX } from "../semantic-model/vocabulary.ts";
 import type { LdesEvent, LdesEventStream, LdesVersion } from "./ldes-model.ts";
 import { AS, DATASPECER_LDES, DCT, LDES, OWL, RDF, RDFS, TREE, XSD } from "./vocabulary.ts";
 
@@ -39,7 +39,17 @@ export async function ldesToRdf(
       ...(configuration.prefixes || {}),
     },
   };
-  const n3Writer = new N3.Writer({ prefixes: effectiveConfiguration.prefixes });
+  // Declared only when a snapshot has controlled vocabulary assignments.
+  const hasAssignments = stream.events.some(({ snapshot }) =>
+    snapshot?.kind === "term-profile"
+    && isClassProfile(snapshot.termProfile)
+    && snapshot.termProfile.controlledVocabularyAssignments.length > 0);
+  const n3Writer = new N3.Writer({
+    prefixes: {
+      ...effectiveConfiguration.prefixes,
+      ...(hasAssignments ? { "dsv-cv": DSV_CV_PREFIX } : {}),
+    },
+  });
   (new LdesWriter(n3Writer, stream)).writeEventStream();
   // Convert to a string.
   return new Promise((resolve, reject) => n3Writer.end((error, result) => {
@@ -83,6 +93,16 @@ function createDefaultConfiguration(): LdesToRdfConfiguration {
  */
 export function createStreamVersionIri(streamIri: string, version: string): string {
   return streamIri + (streamIri.includes("#") ? "-" : "#") + "version-" + encodeURIComponent(version);
+}
+
+/**
+ * IRI of a version of a resource published in an event: used for the member
+ * (version object) and for the resources versioned together with it.
+ * The timestamp makes it independent of transaction identifiers.
+ * The stream-wide sequence distinguishes events with the same timestamp and canonical IRI.
+ */
+export function createVersionIri(iri: string, timestamp: string, sequence: number): string {
+  return iri + (iri.includes("#") ? "-" : "#") + timestamp + "-" + sequence;
 }
 
 class LdesWriter {
@@ -185,7 +205,7 @@ class LdesWriter {
     }
     switch (event.snapshot.kind) {
       case "term-profile":
-        this.dsvWriter.writeTermProfile({ ...event.snapshot.termProfile, iri: event.memberIri });
+        this.writeTermProfile(event, event.snapshot.termProfile);
         break;
       case "owl-class":
         this.writeOwlClass({ ...event.snapshot.owlClass, iri: event.memberIri });
@@ -194,6 +214,22 @@ class LdesWriter {
         this.writeOwlProperty({ ...event.snapshot.owlProperty, iri: event.memberIri });
         break;
     }
+  }
+
+  /**
+   * Controlled vocabulary assignments are separate resources, so each member
+   * has its own versions of them, linked to the canonical IRI by dct:isVersionOf.
+   */
+  private writeTermProfile(event: LdesEvent, termProfile: TermProfile): void {
+    const snapshot = { ...termProfile, iri: event.memberIri };
+    if (isClassProfile(snapshot)) {
+      snapshot.controlledVocabularyAssignments = snapshot.controlledVocabularyAssignments.map(assignment => {
+        const iri = createVersionIri(assignment.iri, event.issued, event.sequence);
+        this.writer.addQuad(IRI(iri), DCT.isVersionOf, IRI(assignment.iri));
+        return { ...assignment, iri };
+      });
+    }
+    this.dsvWriter.writeTermProfile(snapshot);
   }
 
   private writeOwlClass(owlClass: OwlClass): void {

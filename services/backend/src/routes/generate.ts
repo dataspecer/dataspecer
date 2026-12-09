@@ -1,4 +1,4 @@
-import { CONTROLLED_VOCABULARY_MODEL } from "@dataspecer/core-v2/model/known-models";
+import { LOCAL_PACKAGE } from "@dataspecer/core-v2/model/known-models";
 import { CoreResourceReader } from "@dataspecer/core/core/core-reader";
 import { LanguageString } from "@dataspecer/core/core";
 import { InputStream } from "@dataspecer/core/io/stream/input-stream";
@@ -57,31 +57,13 @@ class SingleFileStreamDictionary implements StreamDictionary {
 async function generateArtifacts(
   packageIri: string,
   streamDictionary: StreamDictionary,
-  queryParams: string = "",
   singleFilePath: string | null = null,
+  previewBaseUrl: string | null = null,
 ) {
   const allModels = await getModelsForPackage(packageIri, modelRepository);
 
-  // TODO: do we want to include the CVs from nested packages?
-  // Controlled vocabularies are project-wide, not tied to any one
-  // specification - if the requested package is a nested specification (not
-  // the project root), its own subtree does not include sibling CV models.
-  // Fetch the whole project's models too and merge in what the DCAT catalog
-  // generator needs (see specification.ts's writeDcatCatalog).
-  const projectIri = await modelRepository.getProjectIri(packageIri);
-  if (projectIri && projectIri !== packageIri) {
-    const projectModels = await getModelsForPackage(projectIri, modelRepository);
-    const projectModelEntities = (projectModels[PROJECT_MODEL_ID] ?? {}) as Record<string, ProjectModelEntity>;
-    allModels[PROJECT_MODEL_ID] = { ...projectModelEntities, ...allModels[PROJECT_MODEL_ID] };
-    for (const [modelId, entity] of Object.entries(projectModelEntities)) {
-      if (entity.modelType === CONTROLLED_VOCABULARY_MODEL) {
-        allModels[modelId] ??= projectModels[modelId]!;
-      }
-    }
-  }
-
   const { store, dataSpecifications } = getDataSpecificationWithModels(packageIri, allModels);
-  const generator = new DefaultArtifactBuilder(store as CoreResourceReader, dataSpecifications, configuration.configuration, fetch, allModels);
+  const generator = new DefaultArtifactBuilder(store as CoreResourceReader, dataSpecifications, [configuration.configuration ?? {}], fetch, allModels);
   generator.singleSpecificationOnly = true; // We want to generate only a single specification without extra directories.
 
   // The recorded transaction history (with the versions marked in it) is
@@ -100,8 +82,19 @@ async function generateArtifacts(
       })),
     };
   }
-  await generator.prepare(Object.keys(dataSpecifications), undefined, queryParams);
-  await generator.build(streamDictionary, singleFilePath, queryParams, packageIri);
+  await generator.prepare(Object.keys(dataSpecifications), undefined, {
+    specificationId: packageIri,
+    baseUrl: previewBaseUrl === null ? null : previewBaseUrl + "?iri=" + encodeURIComponent(packageIri),
+    specificationOverrides: previewBaseUrl === null ? {} : Object.fromEntries(
+      Object.values(allModels[PROJECT_MODEL_ID] as Record<string, ProjectModelEntity>)
+        .filter((entity) => entity.modelType === LOCAL_PACKAGE)
+        .map((entity) => [entity.id, {
+          baseUrl: previewBaseUrl + "?iri=" + encodeURIComponent(entity.id),
+          preferRelativeLinking: true,
+        }]),
+    ),
+  });
+  await generator.build(streamDictionary, singleFilePath, packageIri);
 }
 
 export const getZip = asyncHandler(async (request: express.Request, response: express.Response) => {
@@ -161,8 +154,8 @@ export const getSingleFile = asyncHandler(async (request: express.Request, respo
   await generateArtifacts(
     query.iri,
     streamDictionary,
-    query.raw ? "" : "?iri=" + encodeURIComponent(query.iri),
     path,
+    query.raw ? null : request.baseUrl + request.route.path.replace("{*splat}", ""),
   );
 
   if (streamDictionary.requestedFileContents === null) {

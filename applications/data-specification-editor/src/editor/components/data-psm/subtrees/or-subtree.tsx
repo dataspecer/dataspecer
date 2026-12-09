@@ -1,3 +1,4 @@
+import { useIsPsmEntityEditable } from "../../../hooks/use-is-psm-entity-editable";
 import React, {memo, useCallback, useMemo} from "react";
 import {useResource} from "@dataspecer/federated-observable-store-react/use-resource";
 import {DataPsmOr} from "@dataspecer/core/data-psm/model";
@@ -16,6 +17,7 @@ import { ReplaceClassWithReference } from "../references/replace-class-with-refe
  */
 export const DataPsmOrSubtree: React.FC<{iri: string, isOpen: boolean}> = memo(({iri, isOpen}) => {
   const {resource} = useResource<DataPsmOr>(iri);
+  const editable = useIsPsmEntityEditable(iri);
 
   const context = useMemo(() => ({
     contextType: "or",
@@ -33,7 +35,7 @@ export const DataPsmOrSubtree: React.FC<{iri: string, isOpen: boolean}> = memo((
       <TransitionGroup exit={false}>
         {resource.dataPsmChoices.map(choiceIri => <Collapse key={choiceIri}>
           <DataPsmObjectType iri={choiceIri} {...context} menu={[
-            <DataPsmDeleteButton onClick={() => deleteChoice(choiceIri)} />,
+            editable && <DataPsmDeleteButton onClick={() => deleteChoice(choiceIri)} />,
             <ReplaceClassWithReference structuralClassId={choiceIri} owningStructuralEntityId={iri} />
           ]} />
         </Collapse>)}

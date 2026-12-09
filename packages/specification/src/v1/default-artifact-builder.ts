@@ -1,4 +1,5 @@
-import { Configurator } from "@dataspecer/core/configuration/configurator";
+import type { AllConfiguration } from "../all-configuration.ts";
+import type { ConfigurationChain } from "@dataspecer/core/configuration";
 import { CoreResourceReader } from "@dataspecer/core/core";
 import { DataSpecification as CoreDataSpecification } from "@dataspecer/core/data-specification/model";
 import type { EntityRecord } from "@dataspecer/core/entity-model";
@@ -8,10 +9,17 @@ import { FederatedObservableStore } from "@dataspecer/federated-observable-store
 import { GenerateReport } from "./generate-report.ts";
 import { StreamDictionary } from "@dataspecer/core/io/stream/stream-dictionary";
 import { ArtifactConfigurator } from "./artifact-configurator.ts";
-import { getArtefactGenerators, getDefaultConfigurators } from "./artefact-generators.ts";
+import { getArtefactGenerators } from "./artefact-generators.ts";
 import { generateSpecification, type GenerateSpecificationContext } from "../specification.ts";
 import { DataSpecification } from "../specification/model.ts";
-import { getPartialDocumentationConfiguration } from "@dataspecer/documentation/configuration";
+import type { SpecificationUrls, SpecificationUrlOverride } from "../specification-urls.ts";
+
+export interface ArtifactBuilderUrlOptions {
+    specificationId: string;
+    /** Includes query parameters; null uses the specification's configured base or `/`. */
+    baseUrl: string | null;
+    specificationOverrides?: Record<string, SpecificationUrlOverride>;
+}
 
 /**
  * Class handling a construction of the zip file. Configuration, helper files, etc.
@@ -22,10 +30,12 @@ export class DefaultArtifactBuilder {
     private dataSpecificationIris: string[] = [];
     private reportCallback: ((report: GenerateReport) => void) | undefined;
     private artifactReport: GenerateReport = [];
-    private configuration: object;
+    private configurationDefaults: ConfigurationChain<AllConfiguration>;
     private readonly httpFetch: HttpFetch;
-    private readonly configurator: Configurator[];
+    private readonly configurationOverrides: ConfigurationChain<AllConfiguration>;
     private readonly models: Record<string, EntityRecord>;
+    private specificationUrls: Record<string, SpecificationUrls> = {};
+    private specificationUrlOverrides: Record<string, SpecificationUrlOverride> = {};
 
     /**
      * Whether to generate a single specification only. This will affect the file structure.
@@ -42,24 +52,24 @@ export class DefaultArtifactBuilder {
     public constructor(
         store: CoreResourceReader,
         dataSpecifications: Record<string, DataSpecification>,
-        configuration: object,
+        configurationDefaults: ConfigurationChain<AllConfiguration>,
         httpFetch: HttpFetch,
         models: Record<string, EntityRecord>,
-        configurator?: Configurator[],
+        configurationOverrides: ConfigurationChain<AllConfiguration> = [],
     ) {
         this.store = store;
         // @ts-ignore
         this.dataSpecifications = dataSpecifications;
-        this.configuration = configuration;
+        this.configurationDefaults = configurationDefaults;
         this.httpFetch = httpFetch;
-        this.configurator = configurator ?? getDefaultConfigurators();
+        this.configurationOverrides = configurationOverrides;
         this.models = models;
     }
 
     public async prepare(
       dataSpecificationIris: string[],
       reportCallback: ((report: GenerateReport) => void) | undefined = undefined,
-      queryParams: string = "",
+      urls?: ArtifactBuilderUrlOptions,
     ) {
         this.dataSpecificationIris = dataSpecificationIris;
         this.reportCallback = reportCallback;
@@ -68,16 +78,29 @@ export class DefaultArtifactBuilder {
         const artifactConfigurator = new ArtifactConfigurator(
             Object.values(this.dataSpecifications),
             this.store as FederatedObservableStore,
-            this.configuration,
-            this.configurator,
+            this.configurationDefaults,
+            this.configurationOverrides,
         );
 
-        artifactConfigurator.queryParams = queryParams;
+        this.specificationUrlOverrides = { ...urls?.specificationOverrides };
+        if (urls) {
+            this.specificationUrlOverrides[urls.specificationId] = {
+                preferRelativeLinking: this.specificationUrlOverrides[urls.specificationId]?.preferRelativeLinking,
+                baseUrl: urls.baseUrl ?? undefined,
+            };
+        }
+        artifactConfigurator.urlOverrides = this.specificationUrlOverrides;
+        for (const [id, entity] of Object.entries(this.models._project_model ?? {})) {
+            if ("documentBaseUrl" in entity && typeof entity.documentBaseUrl === "string") {
+                artifactConfigurator.documentationUrls[id] = entity.documentBaseUrl;
+            }
+        }
 
         for (const dataSpecificationIri of dataSpecificationIris) {
             this.dataSpecifications[dataSpecificationIri]!.artefacts =
               await artifactConfigurator.generateFor(dataSpecificationIri, this.singleSpecificationOnly);
         }
+        this.specificationUrls = artifactConfigurator.specificationUrls;
 
         this.artifactReport = dataSpecificationIris
           .flatMap(dataSpecificationIri => this.dataSpecifications[dataSpecificationIri]!.artefacts.filter((a: any) => a.outputPath).map((artifact: any) => ({
@@ -93,14 +116,13 @@ export class DefaultArtifactBuilder {
      * final zip. The build process is split into individual artifacts in a way
      * that if one fails, other can still be generated.
      */
-    public async build(dictionary: StreamDictionary, singleFileArtifact: string | null = null, queryParams: string = "", singleSpecificationId: string | null = null): Promise<void> {
-        await this.writeArtifacts(dictionary, singleFileArtifact, queryParams, singleSpecificationId ?? undefined);
+    public async build(dictionary: StreamDictionary, singleFileArtifact: string | null = null, singleSpecificationId: string | null = null): Promise<void> {
+        await this.writeArtifacts(dictionary, singleFileArtifact, singleSpecificationId ?? undefined);
     }
 
     private async writeArtifacts(
       zip: StreamDictionary,
       singleFileArtifact: string | null = null,
-      queryParams: string = "",
       singleSpecificationId?: string,
     ) {
         // Convert data specification
@@ -112,8 +134,7 @@ export class DefaultArtifactBuilder {
             type: CoreDataSpecification.TYPE_DOCUMENTATION,
             importsDataSpecifications: specification.importsDataSpecificationIds,
             artefacts: specification.artefacts,
-            // @ts-ignore
-            artefactConfiguration: specification.artefactConfiguration,
+            preferRelativeLinking: this.specificationUrls[specification.id]?.preferRelativeLinking,
             cimAdapters: [],
         })) as CoreDataSpecification[];
 
@@ -156,7 +177,9 @@ export class DefaultArtifactBuilder {
                     models: this.models,
                     output: zip,
                     history: this.history,
-                    defaultDocumentationConfiguration: getPartialDocumentationConfiguration(this.configuration),
+                    configurationDefaults: this.configurationDefaults,
+                    specificationUrls: this.specificationUrls,
+                    specificationUrlOverrides: this.specificationUrlOverrides,
 
                     fetch: this.httpFetch,
 
@@ -168,7 +191,7 @@ export class DefaultArtifactBuilder {
                 },
                 {
                     subdirectory: newGeneratorsPath,
-                    queryParams
+                    configurationOverrides: this.configurationOverrides,
                 }
             );
         }

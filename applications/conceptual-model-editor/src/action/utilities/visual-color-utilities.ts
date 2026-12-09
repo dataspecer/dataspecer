@@ -1,13 +1,7 @@
 import { VisualModel } from "@dataspecer/visual-model";
 
 import { createLogger } from "../../application";
-import { ClassesContext } from "../../context/classes-context";
-import {
-  createCmeOperationExecutor,
-  setVisualEntityColorOperation,
-} from "../../operation";
-import { cmeOperationExecutorRegistry } from "../../operation/operation-registry";
-import { createNewEntityIdentifier } from "./create-new-entity-identifier";
+import { CmeOperationExecutor, cmeOperations } from "../../operation";
 import {
   selectColorableVisualEntities,
   VisualColorDialogState,
@@ -25,7 +19,7 @@ const LOG = createLogger(import.meta.url);
  * visual dialogs and support for per-class visual information to visual model.
  */
 export function applyVisualColorFromDialog(
-  classes: ClassesContext,
+  executor: CmeOperationExecutor,
   visualModel: VisualModel | null,
   represented: string,
   initialState: VisualColorDialogState,
@@ -37,10 +31,8 @@ export function applyVisualColorFromDialog(
   }
   const visualEntities = selectColorableVisualEntities(visualModel, represented)
     .map(item => item.id);
-  const executor = createCmeOperationExecutor(
-    cmeOperationExecutorRegistry, classes.semanticModelsList,
-    classes.visualModelsList, createNewEntityIdentifier);
-  executor.execute(setVisualEntityColorOperation({
+  executor.execute(cmeOperations.setVisualEntityColor.create(
+      executor.createContext, {
     visualModel: visualModel.getId(),
     visualEntities,
     color: state.visualColor,

@@ -1,4 +1,6 @@
-import { AggregatorAsEntityModel, type ApplicationProfileAggregator, type SemanticModelAggregator } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import { getSpecificationConfigurationChain } from "../configuration.ts";
+import type { SemanticModelAggregatorEditor, SemanticModelAggregator } from "../hierarchical-semantic-aggregator/index.ts";
+import { validateApplicationProfileOperations } from "../hierarchical-semantic-aggregator/application-profile-editing.ts";
 import { CONTROLLED_VOCABULARY_MODEL, LOCAL_PACKAGE, V1 } from "@dataspecer/core-v2/model/known-models";
 import { BaseResource, Package } from "@dataspecer/core-v2/project";
 import { DataSpecification as LegacyDataSpecification } from "@dataspecer/core/data-specification/model";
@@ -6,21 +8,44 @@ import type { EntityChange, EntityRecord } from "@dataspecer/core/entity-model";
 import type { ModelIdentifier } from "@dataspecer/core/model";
 import { FederatedObservableStore } from "@dataspecer/federated-observable-store/federated-observable-store";
 import { isPackageEntity, type ProjectModelEntity, type PackageEntity } from "@dataspecer/core/project-model";
-import { buildModelHierarchy, isSemanticModelType } from "@dataspecer/model-hierarchy";
-import { build } from "../aggregator-builder/semantic-model-aggregator-builder.ts";
+import { buildModelHierarchy, isSemanticModelType, isApplicationProfileHierarchyEntity, isSpecificationHierarchyEntity, type ModelHierarchyEntity } from "@dataspecer/model-hierarchy";
+import { build, buildForEditing, type SemanticModelAggregatorEditorBuilderOptions } from "../aggregator-builder/semantic-model-aggregator-builder.ts";
 import { DataSpecification } from "./model.ts";
 import { TransactionMetadata } from "@dataspecer/model-store";
-import { OperationInModel } from "@dataspecer/core/operation";
+import type { Operation, OperationInModel } from "@dataspecer/core/operation";
 import type { MemoryStore } from "@dataspecer/core/core";
 
 const PROJECT_MODEL_ID: ModelIdentifier = "_project_model";
 
 /**
- * For given project ID it returns a connection to the data specification.
- *
- * @param projectId The ID of the package that is being worked on
- * @param models All models needed to build the specification.
+ * A specification and the effective models needed to interpret its structures.
+ * Generators and editors use the same project context so that references to
+ * concepts in nested packages resolve consistently.
  */
+export interface DataSpecificationWithModels<T extends SemanticModelAggregator = SemanticModelAggregator> {
+  dataSpecifications: Record<string, DataSpecification>;
+  semanticModelAggregator: T;
+  /** Aggregated semantic models keyed by their package/specification identifiers. */
+  projectSemanticModels: Record<ModelIdentifier, EntityRecord>;
+  store: FederatedObservableStore;
+  structureModels: Record<string, MemoryStore>;
+}
+
+/** Loads a specification and its effective models for reading and generation. */
+export function getDataSpecificationWithModels(
+  projectId: ModelIdentifier,
+  models: Record<ModelIdentifier, EntityRecord>,
+  onChange?: (changeListener: (changes: Record<ModelIdentifier, EntityChange[]>) => void) => () => void,
+): DataSpecificationWithModels;
+/** Loads a specification with concept selection and writes through the supplied transactions. */
+export function getDataSpecificationWithModels(
+  projectId: ModelIdentifier,
+  models: Record<ModelIdentifier, EntityRecord>,
+  onChange: ((changeListener: (changes: Record<ModelIdentifier, EntityChange[]>) => void) => () => void) | undefined,
+  addOperationForTransaction: (operations: OperationInModel[]) => void,
+  commitTransaction: (metadata: TransactionMetadata) => void,
+  semanticModelOptions?: SemanticModelAggregatorEditorBuilderOptions,
+): DataSpecificationWithModels<SemanticModelAggregatorEditor>;
 export function getDataSpecificationWithModels(
   projectId: ModelIdentifier,
   models: Record<ModelIdentifier, EntityRecord>,
@@ -28,28 +53,61 @@ export function getDataSpecificationWithModels(
 
   addOperationForTransaction?: (operations: OperationInModel[]) => void,
   commitTransaction?: (metadata: TransactionMetadata) => void,
-) {
+  semanticModelOptions?: SemanticModelAggregatorEditorBuilderOptions,
+): DataSpecificationWithModels {
+  const canEdit = !!addOperationForTransaction && !!commitTransaction;
   if (!addOperationForTransaction || !commitTransaction) {
     const fallback = () => console.error("Model is in a read only mode, you cannot execute operations on it.");
     addOperationForTransaction = fallback;
     commitTransaction = fallback;
   }
-  const store = new FederatedObservableStore(addOperationForTransaction, commitTransaction);
+  const hierarchy = buildModelHierarchy(projectId, models);
+  const root = hierarchy[projectId];
+  const rootProfileId = isSpecificationHierarchyEntity(root) ? root.applicationProfile : null;
+  const projectModel = models[PROJECT_MODEL_ID] as EntityRecord<ProjectModelEntity>;
+  const dataSpecifications = loadDataSpecifications(projectId, projectModel, models);
+  const structureIds = new Set(Object.values(dataSpecifications).flatMap(specification => specification.dataStructures.map(structure => structure.id)));
+  const editableStructureIds = new Set((dataSpecifications[projectId]?.dataStructures ?? []).map(structure => structure.id));
+  const canModifyModel = (modelId: ModelIdentifier) => canEdit && (!structureIds.has(modelId) || editableStructureIds.has(modelId));
+  const profileModels: Record<ModelIdentifier, EntityRecord> = {};
+  for (const entity of Object.values(hierarchy)) {
+    if (isApplicationProfileHierarchyEntity(entity)) {
+      profileModels[entity.id] = { ...models[entity.id] };
+    }
+  }
+  const dispatch = (operations: OperationInModel[]) => {
+    if (operations.some(({ modelId }) => !canModifyModel(modelId))) {
+      throw new Error("Cannot modify a structure belonging to another specification.");
+    }
+    for (const [modelId, entities] of Object.entries(profileModels)) {
+      validateApplicationProfileOperations(entities, operations.filter(item => item.modelId === modelId).map(item => item.operation),
+        canEdit && modelId === rootProfileId ? semanticModelOptions ?? {} : { canModify: false });
+    }
+    addOperationForTransaction(operations);
+  };
+  const store = new FederatedObservableStore(dispatch, commitTransaction, canModifyModel);
   const dataStructureIds: string[] = [];
   const controlledVocabularyIds: string[] = [];
 
   onChange?.((change) => {
     for (const [modelId, changesForModel] of Object.entries(change)) {
+      const profile = profileModels[modelId];
+      if (profile) {
+        for (const { previous, next } of changesForModel) {
+          if (next) profile[next.id] = next;
+          else if (previous) delete profile[previous.id];
+        }
+      }
       if (dataStructureIds.includes(modelId) || controlledVocabularyIds.includes(modelId)) {
         store.updateModel(modelId, changesForModel);
       }
     }
   });
 
-  const executeOperation = (modelId: ModelIdentifier, operation: any) => addOperationForTransaction([{ modelId, operation }]);
+  const executeOperation = canEdit
+    ? (modelId: ModelIdentifier, operation: Operation) => dispatch([{ modelId, operation }])
+    : undefined;
 
-  const projectModel = models[PROJECT_MODEL_ID] as EntityRecord<ProjectModelEntity>;
-  const dataSpecifications = loadDataSpecifications(projectId, projectModel, models);
 
   // Register controlled vocabulary models in the store, so that they can be read by their ids (same as model ids).
   for (const vocabularyId of listControlledVocabularyModels(projectId, projectModel)) {
@@ -62,15 +120,6 @@ export function getDataSpecificationWithModels(
       store.addModel(structures.id, models[structures.id] ?? {});
       dataStructureIds.push(structures.id);
     }
-
-    let configuration: any = {};
-    const configurationId = specification.artifactConfigurations[0]?.id;
-    if (configurationId) {
-      configuration = models[configurationId]?.[configurationId] ?? {};
-    }
-
-    // @ts-ignore This inserts the configuration into the specification
-    specification.artefactConfiguration = configuration;
   }
 
   // Every package has its own semantic model. All of them are registered so
@@ -78,15 +127,16 @@ export function getDataSpecificationWithModels(
   // of the project they come from. Nested packages are registered after the
   // packages containing them, so that entities are read from the model that is
   // the closest one to them.
-  const semanticModelAggregator = addSemanticModel(store, projectId, models, onChange, executeOperation);
-  const semanticModels: Record<ModelIdentifier, SemanticModelAggregator> = { [projectId]: semanticModelAggregator };
+  const semanticModelAggregator = addSemanticModel(store, projectId, hierarchy, models, profileModels, onChange, executeOperation, semanticModelOptions);
+  const projectSemanticModels: Record<ModelIdentifier, EntityRecord> = { [projectId]: semanticModelAggregator.getAggregatedEntities() };
 
   for (const packageId of listPackages(projectId, projectModel)) {
     if (packageId === projectId || !hasSemanticModel(packageId, projectModel)) {
       continue;
     }
     try {
-      semanticModels[packageId] = addSemanticModel(store, packageId, models, onChange, executeOperation);
+      const aggregator = addSemanticModel(store, packageId, hierarchy, models, profileModels, onChange, executeOperation, { canModify: false, canAddEntities: false });
+      projectSemanticModels[packageId] = aggregator.getAggregatedEntities();
     } catch (error) {
       // A package that cannot be aggregated must not prevent the rest of the
       // project from being used.
@@ -94,26 +144,16 @@ export function getDataSpecificationWithModels(
     }
   }
 
-  const projectSemanticModels = Object.values(semanticModels);
   for (const specification of Object.values(dataSpecifications)) {
-    // @ts-ignore This inserts the semantic model of the specification
-    specification.semanticModel = semanticModels[specification.id];
+    specification.semanticModel = projectSemanticModels[specification.id];
     // A structure may be interpreted by entities of another package, for
     // example when it references a structure of another specification.
-    // @ts-ignore This inserts the semantic models of the whole project
     specification.projectSemanticModels = projectSemanticModels;
   }
 
   return {
     dataSpecifications,
     semanticModelAggregator,
-    /**
-     * Aggregators of the specification and of all packages nested in it,
-     * the aggregator of the specification being the first one. The aggregator
-     * of the specification contains the entities of its own profile, while
-     * the entities it takes over from the packages nested in it are provided
-     * only by the aggregators of those packages.
-     */
     projectSemanticModels,
     store,
 
@@ -130,39 +170,51 @@ export function getDataSpecificationWithModels(
 function addSemanticModel(
   store: FederatedObservableStore,
   specificationId: ModelIdentifier,
+  hierarchy: EntityRecord<ModelHierarchyEntity>,
   models: Record<ModelIdentifier, EntityRecord>,
+  profileModels: Record<ModelIdentifier, EntityRecord>,
   onChange: ((changeListener: (changes: Record<ModelIdentifier, EntityChange[]>) => void) => () => void) | undefined,
-  executeOperation: (modelId: ModelIdentifier, operation: any) => void,
+  executeOperation: ((modelId: ModelIdentifier, operation: Operation) => void) | undefined,
+  options?: SemanticModelAggregatorEditorBuilderOptions,
 ): SemanticModelAggregator {
-  const hierarchy = buildModelHierarchy(specificationId, models);
-  const aggregator = build(specificationId, hierarchy, models, onChange, executeOperation);
+  const aggregator = executeOperation
+    ? buildForEditing(specificationId, hierarchy, models, onChange, executeOperation, options)
+    : build(specificationId, hierarchy, models, onChange, options);
 
-  // We need to add the model as the lowest level model because some operations
-  // want to modify the profiled entities directly.
-  const modelId = (aggregator as ApplicationProfileAggregator).profileId ?? specificationId;
-
-  const asEntityModel = new AggregatorAsEntityModel(aggregator, modelId);
-  const previousModel = { ...asEntityModel.getEntities() };
-  store.addModel(modelId, { ...previousModel });
-  asEntityModel.subscribeToChanges((updated, removed) => {
-    const changes: EntityChange[] = [];
+  const specification = hierarchy[specificationId];
+  const profileId = isSpecificationHierarchyEntity(specification) ? specification.applicationProfile : null;
+  const previousModel: EntityRecord = {};
+  const entityModelIds: Record<string, ModelIdentifier> = {};
+  const updateStore = (updated: EntityRecord, removed: string[]) => {
+    const changes: Record<ModelIdentifier, EntityChange[]> = {};
     for (const [id, entity] of Object.entries(updated)) {
-      changes.push({
+      // Only entities owned by the profile are addressed to it for editing.
+      // Pass-through entities belong to the specification's read projection.
+      const modelId = profileId && profileModels[profileId]?.[id] ? profileId : specificationId;
+      (changes[modelId] ??= []).push({
         previous: previousModel[id] ?? null,
-        next: entity as any,
+        next: entity,
       });
-      previousModel[id] = entity as any;
+      previousModel[id] = entity;
+      entityModelIds[id] = modelId;
     }
     for (const id of removed) {
-      changes.push({
+      if (!previousModel[id]) continue;
+      const modelId = entityModelIds[id]!;
+      (changes[modelId] ??= []).push({
         previous: previousModel[id]!,
         next: null,
       });
       delete previousModel[id];
+      delete entityModelIds[id];
     }
 
-    store.updateModel(modelId, changes);
-  });
+    for (const [modelId, modelChanges] of Object.entries(changes)) {
+      store.updateModel(modelId, modelChanges);
+    }
+  };
+  updateStore(aggregator.getAggregatedEntities(), []);
+  aggregator.subscribeToChanges(updateStore);
 
   return aggregator;
 }
@@ -247,7 +299,7 @@ function loadDataSpecifications(
   const dataSpecifications: { [iri: string]: DataSpecification } = {};
 
   for (const packageId of listPackages(rootDataSpecificationId, projectModel)) {
-    const specification = getDataSpecification(packageId, projectModel, models[packageId] ?? (null as EntityRecord | null));
+    const specification = getDataSpecification(packageId, models);
     if (specification.dataStructures.length > 0 || packageId === rootDataSpecificationId) {
       dataSpecifications[packageId] = specification;
     }
@@ -260,10 +312,11 @@ function loadDataSpecifications(
 /**
  * Returns metadata about the data specification.
  * @param projectId The ID of the data specification (project).
- * @param projectModel The project model containing the full hierarchy of models inside the project.
- * @param rootModel The root model may contain configuration for the data specification.
+ * @param models Models including the project hierarchy and configuration blobs.
  */
-export function getDataSpecification(projectId: string, projectModel: EntityRecord<ProjectModelEntity>, rootModel: EntityRecord | null): DataSpecification & Package {
+export function getDataSpecification(projectId: string, models: Record<ModelIdentifier, EntityRecord>): DataSpecification & Package {
+  const projectModel = models[PROJECT_MODEL_ID] as EntityRecord<ProjectModelEntity>;
+  const rootModel = models[projectId];
   const mainPackage = projectModel[projectId] as PackageEntity | undefined;
   const subResourceIds = mainPackage?.subModels ?? [];
   if (!rootModel) {
@@ -297,13 +350,12 @@ export function getDataSpecification(projectId: string, projectModel: EntityReco
     label: mainPackage?.label || {},
     tags: [], // todo
 
-    localSemanticModelIds: rawModelData.localSemanticModelIds ?? [],
-    modelCompositionConfiguration: rawModelData.modelCompositionConfiguration ?? null,
     dataStructures,
     importsDataSpecificationIds: rawModelData.dataStructuresImportPackages ?? [],
 
     artifactConfigurations,
 
+    configurationChain: getSpecificationConfigurationChain(projectId, models),
     userPreferences: rawModelData.userPreferences ?? {},
   };
 }

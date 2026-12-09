@@ -1,3 +1,5 @@
+import { DataPsmEntityContent } from "../common/entity-content";
+import { useIsPsmEntityEditable } from "../../../hooks/use-is-psm-entity-editable";
 import {Span, sxStyles} from "../styles";
 import {DataPsmClassItem} from "./class";
 import React, {memo, useCallback} from "react";
@@ -14,11 +16,12 @@ import { ReplaceClassWithReference } from "../references/replace-class-with-refe
  */
 export const DataPsmSpecializationItem: React.FC<{iri: string, inheritanceOrTree: InheritanceOrTree } & RowSlots & ObjectContext> = memo((props) => {
   const store = useFederatedObservableStore();
+  const orEditable = useIsPsmEntityEditable((props as ORContext).parentDataPsmOrIri);
 
-  const thisStartRow = <>
+  const thisStartRow = <DataPsmEntityContent iri={(props as ORContext).parentDataPsmOrIri}>
     <Span sx={sxStyles.or}>specialization</Span>
     {" "}
-  </>;
+  </DataPsmEntityContent>;
 
   const startRow = props.startRow ? [thisStartRow, ...props.startRow] : [thisStartRow];
 
@@ -27,7 +30,7 @@ export const DataPsmSpecializationItem: React.FC<{iri: string, inheritanceOrTree
   }, [store, props]);
 
   const thisMenu = <>
-    <DataPsmDeleteButton onClick={deleteSpecialization} />
+    {orEditable && <DataPsmDeleteButton onClick={deleteSpecialization} />}
     <ReplaceClassWithReference structuralClassId={props.iri} owningStructuralEntityId={(props as ORContext).parentDataPsmOrIri} />
   </>;
 

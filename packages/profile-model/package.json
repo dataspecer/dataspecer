@@ -11,7 +11,8 @@
   },
   "exports": {
     ".": "./lib/index.js",
-    "./hooks": "./lib/hooks/index.js"
+    "./hooks": "./lib/hooks/index.js",
+    "./aggregation": "./lib/aggregation/index.js"
   },
   "dependencies": {
     "@dataspecer/core": "*",

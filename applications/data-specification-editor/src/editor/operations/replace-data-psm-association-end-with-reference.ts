@@ -33,6 +33,7 @@ export class ReplaceDataPsmAssociationEndWithReference implements ComplexOperati
         const replacingClass = schema.dataPsmRoots[0];
         const dataPsmSchema = this.store.getSchemaForResource(this.dataPsmAssociationEnd) as string;
         const oldClassId = associationEnd.dataPsmPart;
+        this.store.assertResourcesEditable(this.dataPsmAssociationEnd, ...(oldClassId ? [oldClassId] : []));
 
         // Create a reference to the class
 

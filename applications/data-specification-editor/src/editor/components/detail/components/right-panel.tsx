@@ -1,3 +1,4 @@
+import { useReadOnly } from "../../helper/read-only-context";
 import { ExtendedSemanticModelClass, ExtendedSemanticModelRelationship, ExtendedSemanticModelRelationshipEnd } from "@dataspecer/core-v2/semantic-model/concepts";
 import { DataPsmAssociationEnd, DataPsmAttribute, DataPsmClass, DataPsmContainer, DataPsmOr } from "@dataspecer/core/data-psm/model";
 import { useFederatedObservableStore } from "@dataspecer/federated-observable-store-react/store";
@@ -13,11 +14,12 @@ import {
     TextField,
     Typography,
 } from "@mui/material";
-import { isEqual } from "lodash";
+import { deepEqual } from "@dataspecer/utilities";
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { InfoHelp } from "../../../../components/info-help";
 import { useDataPsmAndInterpretedPim } from "../../../hooks/use-data-psm-and-interpreted-pim";
+import { useIsSemanticEntityEditable } from "../../../hooks/use-is-semantic-entity-editable";
 import { CardContent } from "../../../mui-overrides";
 import { SetCardinality, SetCardinalityPsm } from "../../../operations/set-cardinality";
 import { SetDataPsmDatatype } from "../../../operations/set-data-psm-datatype";
@@ -25,12 +27,14 @@ import { SetDematerialize } from "../../../operations/set-dematerialize";
 import { SetExample } from "../../../operations/set-example";
 import { SetInstancesHaveIdentity } from "../../../operations/set-inastances-have-identity";
 import { SetIsClosed } from "../../../operations/set-is-closed";
+import { SetRecommendedControlledVocabularyUsage } from "../../../operations/set-recommended-controlled-vocabulary-usage";
 import { SetPimDatatype } from "../../../operations/set-pim-datatype";
 import { SetRegex } from "../../../operations/set-regex";
 import { SetTechnicalLabel } from "../../../operations/set-technical-label";
 import { getControlledVocabularyAssignmentIds } from "../../../utils/controlled-vocabularies";
 import { knownDatatypes } from "../../../utils/known-datatypes";
 import { ControlledVocabularies } from "./controlled-vocabularies";
+import { RecommendedControlledVocabularyUsage } from "./recommended-controlled-vocabulary-usage";
 import { Cardinality, CardinalitySelector, cardinalityFromPim, cardinalityFromPsm, defaultCardinality } from "../../helper/cardinality-selector";
 import { DatatypeSelector, DatatypeSelectorValueType, getIriFromDatatypeSelectorValue } from "../../helper/datatype-selector";
 import { RegexField } from "../../helper/regex-field";
@@ -62,8 +66,9 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
     const isOr = DataPsmOr.is(resource);
     const controlledVocabularyAssignmentIds = getControlledVocabularyAssignmentIds(pimResource);
 
-    const readOnly = false;
-    const pimReadOnly = false;
+    const readOnly = useReadOnly();
+    const semanticEditable = useIsSemanticEntityEditable(pimResource?.id);
+    const pimReadOnly = readOnly || !semanticEditable;
 
     const [technicalLabel, setTechnicalLabel] = useState<string>("");
     const [regex, setRegex] = useState<string>("");
@@ -130,19 +135,19 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
         isAttribute &&
         (resource.dataPsmDatatype !== getIriFromDatatypeSelectorValue(datatype) ||
         (
-            isLanguageStringDatatype &&
-            !isEqual(new Set(semanticRelationshipEnd.languageStringRequiredLanguages ?? []), new Set(datatypeLangsArray))
+            !pimReadOnly && isLanguageStringDatatype &&
+            new Set(semanticRelationshipEnd.languageStringRequiredLanguages ?? []).symmetricDifference(new Set(datatypeLangsArray)).size > 0
         )
         ),
         useCallback(async () => {
             if (resource) {
                 await store.executeComplexOperation(new SetDataPsmDatatype(resource.iri as string, getIriFromDatatypeSelectorValue(datatype)));
                 // Todo: let user choose where to set the datatype
-                if (pimResource) {
+                if (pimResource && !pimReadOnly) {
                     await store.executeComplexOperation(new SetPimDatatype(pimResource.id as string, getIriFromDatatypeSelectorValue(datatype), datatypeLangsArray));
                 }
             }
-        }, [resource, store, datatype, pimResource, datatypeLangsArray]),
+        }, [resource, store, datatype, pimResource, datatypeLangsArray, pimReadOnly]),
     );
 
     // region json key value for lang string
@@ -201,7 +206,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
 
     const normalizedRegex = regex === "" ? null : regex;
     useSaveHandler(
-        ((isStringDatatype || isClass) && isInterpreted) && normalizedRegex !== currentRegex,
+        !pimReadOnly && ((isStringDatatype || isClass) && isInterpreted) && normalizedRegex !== currentRegex,
         useCallback(async () => {
             await store.executeComplexOperation(new SetRegex(pimResource?.id as string, normalizedRegex));
         }, [normalizedRegex, pimResource?.id, store])
@@ -209,7 +214,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
 
     const normalizedExamples = examples === null || examples.length === 0 ? null : examples;
     useSaveHandler(
-        ((isStringDatatype || isClass) && isInterpreted) && !isEqual(normalizedExamples, currentExamples),
+        !pimReadOnly && ((isStringDatatype || isClass) && isInterpreted) && !deepEqual(normalizedExamples, currentExamples),
         useCallback(async () => {
             await store.executeComplexOperation(new SetExample(pimResource?.id as string, normalizedExamples));
         }, [normalizedExamples, pimResource?.id, store])
@@ -241,8 +246,8 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
     const saveCardinalityPsm =
         async () => (isAttribute || isAssociationEnd || isContainer) && resource && await store.executeComplexOperation(new SetCardinalityPsm(resource.iri as string, psmCardinality));
 
-    useSaveHandler(usesSemanticCardinality && !isEqual(semanticCardinality, cardinalityFromPim(semanticRelationshipEnd)), saveCardinalityPim);
-    useSaveHandler((isAttribute || isAssociationEnd || isContainer) && !isEqual(psmCardinality, storedPsmCardinality), saveCardinalityPsm);
+    useSaveHandler(!pimReadOnly && usesSemanticCardinality && !deepEqual(semanticCardinality, cardinalityFromPim(semanticRelationshipEnd)), saveCardinalityPim);
+    useSaveHandler((isAttribute || isAssociationEnd || isContainer) && !deepEqual(psmCardinality, storedPsmCardinality), saveCardinalityPsm);
 
     // region xml is attribute
 
@@ -319,6 +324,33 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
 
     // endregion instances have identity
 
+    // region recommended controlled vocabulary usage
+
+    const sourceRecommendedUsage = {
+        requireValue: (resource as DataPsmClass).requireRecommendedControlledVocabularyValue ?? null,
+        restrictValues: (resource as DataPsmClass).restrictToRecommendedControlledVocabulary ?? null,
+    };
+    const [recommendedUsage, setRecommendedUsage] = useState(sourceRecommendedUsage);
+    useEffect(() => {
+        if (isClass) {
+            setRecommendedUsage({
+                requireValue: sourceRecommendedUsage.requireValue,
+                restrictValues: sourceRecommendedUsage.restrictValues,
+            });
+        }
+    }, [isClass, resource, sourceRecommendedUsage.requireValue, sourceRecommendedUsage.restrictValues]);
+
+    useSaveHandler(
+        isClass && !deepEqual(sourceRecommendedUsage, recommendedUsage),
+        useCallback(
+            async () => resource && await store.executeComplexOperation(new SetRecommendedControlledVocabularyUsage(
+                resource.iri as string, recommendedUsage.requireValue, recommendedUsage.restrictValues)),
+            [resource, store, recommendedUsage]
+        )
+    );
+
+    // endregion recommended controlled vocabulary usage
+
     // region empty as complex
     const [emptyAsComplex, setEmptyAsComplex] = useState<boolean>(false);
     const currentEmptyAsComplex = isClass && resource.dataPsmEmptyAsComplex === true;
@@ -362,7 +394,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                 </Typography>
 
                 <FormControlLabel
-                    control={<Checkbox checked={!emptyAsComplex} onChange={e => setEmptyAsComplex(!e.target.checked)} />}
+                    control={<Checkbox disabled={readOnly} checked={!emptyAsComplex} onChange={e => setEmptyAsComplex(!e.target.checked)} />}
                     label={t('empty as complex.checkbox')}
                 />
             </Box>
@@ -375,6 +407,8 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                 </Typography>
 
                 <ControlledVocabularies classProfileId={pimResource!.id} assignmentIds={controlledVocabularyAssignmentIds} />
+
+                <RecommendedControlledVocabularyUsage disabled={readOnly} value={recommendedUsage} onChange={setRecommendedUsage} />
             </Box>
         }
 
@@ -389,6 +423,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                     <TextField
                         margin="dense"
                         label="Required languages"
+                        disabled={pimReadOnly}
                         fullWidth
                         variant="filled"
                         value={datatypeLangsText}
@@ -399,7 +434,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                 {/* This handles langString different representation in JSON Schema */}
                 <Collapse in={jsonKeyValueForLangStringAvailable}>
                     <FormControlLabel
-                        control={<Checkbox
+                        control={<Checkbox disabled={readOnly}
                             checked={jsonKeyValueForLangString}
                             onChange={event => setJsonKeyValueForLangString(event.target.checked)}
                         />}
@@ -418,7 +453,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                 <RadioGroup value={xmlGmlType} onChange={(_, value) => setXmlGmlType(value as ReturnType<typeof getDataPsmXmlGmlType>)}>
                     <FormControlLabel
                         value={DataPsmXmlBoundingShapeType}
-                        control={<Radio />}
+                        control={<Radio disabled={readOnly} />}
                         label={
                             <Box>
                                 <Typography variant="body1">gml:BoundingShapeType</Typography>
@@ -430,7 +465,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                     />
                     <FormControlLabel
                         value={DataPsmXmlEnvelopeType}
-                        control={<Radio />}
+                        control={<Radio disabled={readOnly} />}
                         label={
                             <Box>
                                 <Typography variant="body1">gml:EnvelopeType</Typography>
@@ -442,7 +477,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                     />
                     <FormControlLabel
                         value={DataPsmXmlGeometryPropertyType}
-                        control={<Radio />}
+                        control={<Radio disabled={readOnly} />}
                         label={
                             <Box>
                                 <Typography variant="body1">gml:GeometryPropertyType</Typography>
@@ -465,10 +500,10 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                 value={instancesHaveIdentity ?? "DEFAULT"}
                 onChange={el => setInstancesHaveIdentity(el.target.value === "DEFAULT" ? undefined : el.target.value as "ALWAYS" | "OPTIONAL" | "NEVER" | undefined)}
             >
-                <FormControlLabel value="ALWAYS" control={<Radio />} label={t('instancesHaveIdentity.value.always')} />
-                <FormControlLabel value="OPTIONAL" control={<Radio />} label={t('instancesHaveIdentity.value.optional')} />
-                <FormControlLabel value="NEVER" control={<Radio />} label={t('instancesHaveIdentity.value.never')} />
-                <FormControlLabel value="DEFAULT" control={<Radio />} label={t('instancesHaveIdentity.value.default')} />
+                <FormControlLabel value="ALWAYS" control={<Radio disabled={readOnly} />} label={t('instancesHaveIdentity.value.always')} />
+                <FormControlLabel value="OPTIONAL" control={<Radio disabled={readOnly} />} label={t('instancesHaveIdentity.value.optional')} />
+                <FormControlLabel value="NEVER" control={<Radio disabled={readOnly} />} label={t('instancesHaveIdentity.value.never')} />
+                <FormControlLabel value="DEFAULT" control={<Radio disabled={readOnly} />} label={t('instancesHaveIdentity.value.default')} />
             </RadioGroup>
         </>}
 
@@ -478,14 +513,14 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                     {t('title cardinality')}
                 </Typography>
 
-                {psmCardinality && <CardinalitySelector value={psmCardinality} onChange={setPsmCardinality} />}
+                {psmCardinality && <CardinalitySelector disabled={readOnly} value={psmCardinality} onChange={setPsmCardinality} />}
             </Box>
         </>}
 
         {(!isClass || (isClass && instancesHaveIdentity !== "NEVER")) &&
          <>
             {(isStringDatatype || isClass) &&
-                <RegexField disabled={readOnly} value={regex} onChange={setRegex} forIri={isClass} />
+                <RegexField disabled={pimReadOnly} value={regex} onChange={setRegex} forIri={isClass} />
             }
 
             {(isAttribute || isAssociationEnd) &&
@@ -494,7 +529,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                         {t('title cardinality')}
                     </Typography>
 
-                    <CardinalitySelector value={psmCardinality} onChange={setPsmCardinality} inherit={usesSemanticCardinality} />
+                    <CardinalitySelector disabled={readOnly} value={psmCardinality} onChange={setPsmCardinality} inherit={usesSemanticCardinality} />
 
                     {usesSemanticCardinality && <Card sx={{background: "#00000020"}}><CardContent>
                         <Typography variant="subtitle1" component="h2">
@@ -513,7 +548,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                         {t('title xml attribute')}
                     </Typography>
 
-                    <FormControlLabel control={<Checkbox checked={xmlIsAttribute} onChange={e => setXmlIsAttribute(e.target.checked)} />} label={t('title checkbox xml attribute')} />
+                    <FormControlLabel control={<Checkbox disabled={readOnly} checked={xmlIsAttribute} onChange={e => setXmlIsAttribute(e.target.checked)} />} label={t('title checkbox xml attribute')} />
                 </Box>
             }
 
@@ -532,7 +567,7 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
 
                     {/* "Set dematerialized" checkbox */}
                     <FormControlLabel
-                        control={<Checkbox
+                        control={<Checkbox disabled={readOnly}
                             checked={isAssociationDematerialized}
                             onChange={event => setIsAssociationDematerialized(event.target.checked)}
                         />}
@@ -558,9 +593,9 @@ export const RightPanel: React.FC<{ iri: string, close: () => void }> = memo(({i
                 value={isClassClosed === true ? "true" : isClassClosed === false ? "false" : "null"}
                 onChange={el => setIsClassClosed(el.target.value === "true" ? true : el.target.value === "false" ? false : null)}
             >
-                <FormControlLabel value="true" control={<Radio />} label={t('class-closed.yes')} />
-                <FormControlLabel value="false" control={<Radio />} label={t('class-closed.no')} />
-                <FormControlLabel value="null" control={<Radio />} label={t('class-closed.implicit')} />
+                <FormControlLabel value="true" control={<Radio disabled={readOnly} />} label={t('class-closed.yes')} />
+                <FormControlLabel value="false" control={<Radio disabled={readOnly} />} label={t('class-closed.no')} />
+                <FormControlLabel value="null" control={<Radio disabled={readOnly} />} label={t('class-closed.implicit')} />
             </RadioGroup>
         </FormControl>}
     </>

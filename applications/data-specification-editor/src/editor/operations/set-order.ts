@@ -20,10 +20,14 @@ export class SetOrder implements ComplexOperation {
   }
 
   execute(): void {
+    this.store.assertResourcesEditable(this.parentDataPsmClassIri, this.movedDataPsmResourceIri);
     const schema = this.store.getSchemaForResource(this.parentDataPsmClassIri) as string;
 
     const parentClass = this.store.readResource(this.parentDataPsmClassIri) as DataPsmClass;
     const previousIndex = parentClass.dataPsmParts.indexOf(this.movedDataPsmResourceIri);
+    if (previousIndex < 0 || this.store.getSchemaForResource(this.movedDataPsmResourceIri) !== schema) {
+      throw new Error("Cannot reorder a property outside its owning structure.");
+    }
 
     const dataPsmSetOrder = new DataPsmSetOrder();
     dataPsmSetOrder.dataPsmOwnerClass = this.parentDataPsmClassIri;

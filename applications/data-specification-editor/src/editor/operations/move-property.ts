@@ -2,6 +2,7 @@ import { DataPsmClass, DataPsmContainer, DataPsmSchema } from "@dataspecer/core/
 import { DataPsmMoveProperty } from "@dataspecer/core/data-psm/operation";
 import { ComplexOperation } from "@dataspecer/federated-observable-store/complex-operation";
 import { FederatedObservableStore } from "@dataspecer/federated-observable-store/federated-observable-store";
+import { canMoveProperty } from "../utils/property-movement";
 
 export class MoveProperty implements ComplexOperation {
   private readonly fromContainerId: string;
@@ -22,6 +23,9 @@ export class MoveProperty implements ComplexOperation {
   }
 
   execute(): void {
+    if (!canMoveProperty(this.store, this.fromContainerId, this.propertyId, this.toContainerId)) {
+      throw new Error("Properties can only move between editable containers in the same structure.");
+    }
     // We expect that the schema for all resources is the same.
     const schema = this.store.getSchemaForResource(this.fromContainerId) as string;
 

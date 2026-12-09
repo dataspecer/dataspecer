@@ -1,12 +1,15 @@
 import { DocumentationConfiguration } from "./configuration.ts";
 
 export const defaultConfiguration: DocumentationConfiguration = {
+  options: {
+    hideProfileIri: false,
+  },
   partials: {
     // [DOCUMENTATION_MAIN_TEMPLATE_PARTIAL]
     abstract: `<section id="abstract">
   <p>
-  {{#iflng "cs"}}Tento soubor dokumentuje{{lng}}This file documents{{/iflng}}
-  {{#translate label}}<strong>{{translation}}</strong>{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}.</p>
+    {{#iflng "cs"}}Tento soubor dokumentuje{{lng}}This file documents{{/iflng}} {{#translate label}}<strong>{{translation}}</strong>{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}.
+  </p>
 </section>`,
     introduction: `{{!--
 <section>
@@ -49,36 +52,38 @@ export const defaultConfiguration: DocumentationConfiguration = {
 
     <section>
       <h2>{{#iflng "cs"}}Přehled{{lng}}Overview{{/iflng}}</h2>
-
       {{#each externalArtifacts.svg}}
+
         <figure>
           <img src="{{{relativePath URL}}}" alt="{{translate ./label}}" />
           <figcaption><a href="{{{relativePath URL}}}">{{translate ./label}}</a></figcaption>
         </figure>
       {{/each}}
     </section>
-
     {{#if classProfilesByTags.[https://w3id.org/dsv/class-role#main]}}
+
       <section>
         <h2>{{#iflng "cs"}}Hlavní profily tříd{{lng}}Main class profiles{{/iflng}}</h2>
 
         {{#each classProfilesByTags.[https://w3id.org/dsv/class-role#main]}}
           {{> class-profile}}
+
         {{/each}}
       </section>
     {{/if}}
-
     {{#if classProfilesByTags.[https://w3id.org/dsv/class-role#supportive]}}
+
       <section>
         <h2>{{#iflng "cs"}}Podpůrné profily třídy{{lng}}Supportive class profiles{{/iflng}}</h2>
 
         {{#each classProfilesByTags.[https://w3id.org/dsv/class-role#supportive]}}
           {{> class-profile}}
+
         {{/each}}
       </section>
     {{/if}}
-
     {{#if (non-empty classProfilesByTags.default)}}
+
       <section>
         {{#if (or classProfilesByTags.[https://w3id.org/dsv/class-role#main] classProfilesByTags.[https://w3id.org/dsv/class-role#supportive])}}
           <h2>{{#iflng "cs"}}Nezařazené profily tříd{{lng}}Other class profiles{{/iflng}}</h2>
@@ -88,42 +93,49 @@ export const defaultConfiguration: DocumentationConfiguration = {
 
         {{#each classProfilesByTags.default}}
           {{> class-profile}}
+
         {{/each}}
       </section>
     {{/if}}
-
     {{#if semanticEntitiesByType.classes}}
+
       <section>
         <h2>{{#iflng "cs"}}Třídy{{lng}}Classes{{/iflng}}</h2>
 
         {{#each locallyDefinedSemanticEntity}}
           {{#ifEquals type.[0] "class"}}
             {{> semantic-model-class}}
+
           {{/ifEquals}}
         {{/each}}
       </section>
     {{/if}}
-
     {{#if semanticEntitiesByType.relationships}}
+
       <section>
         <h2>{{#iflng "cs"}}Vlastnosti{{lng}}Properties{{/iflng}}</h2>
         {{#each locallyDefinedSemanticEntity}}
           {{#ifEquals type.[0] "relationship"}}
             {{> semantic-model-relationship}}
+
           {{/ifEquals}}
         {{/each}}
       </section>
     {{/if}}
-
     {{#structureModels}}
+
       <section id="{{anchor}}">
       <h2>
-        {{#iflng "cs"}}Specifikace struktury pro{{lng}}Data structure specification for{{/iflng}}
-        {{translate humanLabel}}
+        {{#iflng "cs"}}Specifikace struktury pro{{lng}}Data structure specification for{{/iflng}} {{translate humanLabel}}
       </h2>
       <p>{{translate humanDescription}}</p>
 
-      {{#artifacts}}{{#getDocumentation}}{{> (useTemplate)}}{{/getDocumentation}}{{/artifacts}}
+      {{#artifacts}}
+        {{#getDocumentation}}
+          {{> (useTemplate)}}
+
+        {{/getDocumentation}}
+      {{/artifacts}}
       </section>
     {{/structureModels}}
 
@@ -136,7 +148,7 @@ export const defaultConfiguration: DocumentationConfiguration = {
         <section>
           <h3>{{#iflng "cs"}}Seznam řízených slovníků{{lng}}List of controlled vocabularies{{/iflng}}</h3>
           <p>
-            {{#iflng "cs"}}Seznam obsahuje všechny řízené slovníky, které tato specifikace používá, s odkazy na dokumenaci a ke stažení.{{lng}}The list contains all controlled vocabularies used by this specification, with links to its access URL and documentation.{{/iflng}}
+            {{#iflng "cs"}}Seznam obsahuje všechny řízené slovníky, které tato specifikace používá, s odkazy na dokumentaci a ke stažení.{{lng}}The list contains all controlled vocabularies used by this specification, with links to its access URL and documentation.{{/iflng}}
           </p>
           {{> controlled-vocabularies-table}}
         </section>
@@ -207,17 +219,13 @@ export const defaultConfiguration: DocumentationConfiguration = {
     <tr>
       <td>{{#iflng "cs"}}Definiční obor{{lng}}Domain{{/iflng}}</td>
       <td>
-        <a href="{{{href ends.0.concept}}}">{{#semanticEntity ends.0.concept}}{{#translate name}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}{{/semanticEntity}}</a>
-
-        {{cardinality ends.0.cardinality}}
+        <a href="{{{href ends.0.concept}}}">{{#semanticEntity ends.0.concept}}{{#translate name}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}{{/semanticEntity}}</a> {{cardinality ends.0.cardinality}}
       </td>
     </tr>
     <tr>
       <td>{{#iflng "cs"}}Obor hodnot{{lng}}Range{{/iflng}}</td>
       <td>
-        <a href="{{{href ends.1.concept}}}">{{#semanticEntity ends.1.concept}}{{#translate name}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}{{else}}{{prefixed .}}{{/semanticEntity}}</a>
-
-        {{cardinality ends.1.cardinality}}
+        <a href="{{{href ends.1.concept}}}">{{#semanticEntity ends.1.concept}}{{#translate name}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}{{else}}{{prefixed .}}{{/semanticEntity}}</a> {{cardinality ends.1.cardinality}}
       </td>
       {{regex-and-examples aggregation.ends.[1]}}
       </tr>
@@ -283,18 +291,22 @@ export const defaultConfiguration: DocumentationConfiguration = {
 
   <table class="def">
     <tr>
-      <td>{{#iflng "cs"}}IRI profilovaných tříd{{lng}}Profiled class IRI(s){{/iflng}}</td>
+      <td>{{#if @root.options.hideProfileIri}}IRI{{else}}{{#iflng "cs"}}IRI profilovaných tříd{{lng}}Profiled class IRI(s){{/iflng}}{{/if}}</td>
       <td>
         {{#each aggregation.conceptIris}}
-          {{#if @index}}<br />{{/if}}
+          {{#if @index}}
+            <br />
+          {{/if}}
           <a href="{{{.}}}">{{prefixed .}}</a>
         {{/each}}
       </td>
     </tr>
+    {{#unless @root.options.hideProfileIri}}
     <tr>
       <td>IRI</td>
       <td><a href="{{{iri}}}">{{prefixed iri}}</a></td>
     </tr>
+    {{/unless}}
     {{#translate aggregation.name}}
     <tr>
       <td>{{#iflng "cs"}}Název{{lng}}Label{{/iflng}}</td>
@@ -308,14 +320,14 @@ export const defaultConfiguration: DocumentationConfiguration = {
     </tr>
     {{/translate}}
     {{regex-and-examples aggregation}}
-    {{#def "profilesClassChain" "isGeneralization"}}
-      {{#if isGeneralization}}
-        {{#iflng "cs"}}specializuje{{lng}}specializes{{/iflng}}
-        {{else}}
-        {{#iflng "cs"}}profiluje{{lng}}profiles{{/iflng}}
-      {{/if}}
-      {{#ifEquals ./type.[0] "class"}}{{#iflng "cs"}}třídu{{lng}}class{{/iflng}}{{/ifEquals}}
-      {{#ifEquals ./type.[0] "class-profile"}}{{#iflng "cs"}}profil{{lng}}class profile{{/iflng}}{{/ifEquals}}
+    {{~#def "profilesClassChain" "isGeneralization"}}
+      {{#if isGeneralization~}}
+        {{#iflng "cs"}}specializuje {{lng}}specializes {{/iflng}}
+      {{~else~}}
+        {{#iflng "cs"}}profiluje {{lng}}profiles {{/iflng}}
+      {{~/if~}}
+      {{#ifEquals ./type.[0] "class"}}{{#iflng "cs"}}třídu {{lng}}class {{/iflng}}{{/ifEquals~}}
+      {{#ifEquals ./type.[0] "class-profile"}}{{#iflng "cs"}}profil {{lng}}class profile {{/iflng}}{{/ifEquals~}}
       {{class}} (<a href="{{{./iri}}}">{{prefixed ./iri}}</a>)
       {{#if (and (not ./descriptionFromProfiled) (non-empty ./description))}}
         <br />{{#iflng "cs"}}Definice: {{lng}}Definition: {{/iflng}}<i>{{translate ./description}}</i>
@@ -338,7 +350,7 @@ export const defaultConfiguration: DocumentationConfiguration = {
           {{/each}}
         </ul>
       {{/if}}
-    {{/def}}
+    {{/def~}}
 
     {{#if (or ./aggregationParents (parentClasses ./id))}}
       <tr>
@@ -384,7 +396,6 @@ export const defaultConfiguration: DocumentationConfiguration = {
     <p><strong>{{#iflng "cs"}}Vlastnosti{{lng}}Properties{{/iflng}}</strong></p>
     <p>{{#iflng "cs"}}Pro tento profil třídy jsou definovány následující vlastnosti: {{lng}}For this class profile the following properties are defined: {{/iflng}}{{#each relationships}}{{relation}}{{#unless @last}}, {{/unless}}{{#if @last}}.{{/if}}{{/each}}</p>
   {{/if}}
-
   {{#if backwardsRelationships}}
     <p><strong>{{#iflng "cs"}}Zpětné asociace{{lng}}Backwards associations{{/iflng}}</strong></p>
     <ul>
@@ -393,11 +404,10 @@ export const defaultConfiguration: DocumentationConfiguration = {
       {{/each}}
     </ul>
   {{/if}}
-
   {{#each relationships}}
     {{> relationship-profile}}
-  {{/each}}
 
+  {{/each}}
 </section>`,
 
     "controlled-vocabulary-list": `{{#if (equals vocabularies.length 1)}}
@@ -429,7 +439,7 @@ export const defaultConfiguration: DocumentationConfiguration = {
   {{/each}}
 {{/if}}`,
 
-    "controlled-vocabulary-link": `{{#semanticEntity vocabulary}}<a href="#{{cvAnchor id}}">{{cvTitle id}}</a>{{else}}{{.}}{{/semanticEntity}}`,
+    "controlled-vocabulary-link": `{{#semanticEntity vocabulary}}<a href="#{{cvAnchor id}}">{{cvTitle id}}</a>{{else}}<em>{{#iflng "cs"}}Chybějící/smazaný slovník{{lng}}Missing/Deleted vocabulary{{/iflng}}</em> {{.}}{{/semanticEntity}}`,
 
     "controlled-vocabulary-access-link": `<a class="cv-link" href="{{{distribution.accessUrl}}}" title="{{#iflng "cs"}}Přístupová adresa{{lng}}Access URL{{/iflng}}" aria-label="{{#iflng "cs"}}Přístupová adresa{{lng}}Access URL{{/iflng}}"><svg class="cv-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></a>`,
 
@@ -438,19 +448,18 @@ export const defaultConfiguration: DocumentationConfiguration = {
     "controlled-vocabularies-table": `<table class="def cv-table cv-list">
   <thead>
     <tr>
-      <th>{{#iflng "cs"}}Název{{lng}}Name{{/iflng}}</th>
-      <th class="cv-center">SKOS</th>
-      <th>{{#iflng "cs"}}IRI schématu konceptů{{lng}}Concept Scheme IRI{{/iflng}}</th>
-      <th>{{#iflng "cs"}}Odkazy{{lng}}Links{{/iflng}}</th>
+      <th>{{#iflng "cs"}}Název / IRI schématu konceptů SKOS{{lng}}Name / SKOS Concept Scheme IRI{{/iflng}}</th>
+      <th class="cv-narrow">{{#iflng "cs"}}Odkazy{{lng}}Links{{/iflng}}</th>
     </tr>
   </thead>
   <tbody>
     {{#each controlledVocabularies}}
       <tr id="{{cvAnchor id}}">
-        <td>{{cvTitle id}}</td>
-        <td class="cv-center">{{#if conformsToSkos}}{{#iflng "cs"}}ano{{lng}}yes{{/iflng}}{{else}}{{#iflng "cs"}}ne{{lng}}no{{/iflng}}{{/if}}</td>
-        <td class="cv-iri">{{#if conformsToSkos}}{{references}}{{else}}–{{/if}}</td>
         <td>
+          {{cvTitle id}} <span class="cv-tag">{{#if conformsToSkos}}SKOS{{else}}{{#iflng "cs"}}Mimo SKOS{{lng}}Non-SKOS{{/iflng}}{{/if}}</span>
+          {{#if conformsToSkos}}<code class="cv-iri">{{references}}</code>{{/if}}
+        </td>
+        <td class="cv-narrow">
           {{> controlled-vocabulary-access-link}}
           {{#if documentation}}{{> controlled-vocabulary-documentation-link}}{{/if}}
         </td>
@@ -512,16 +521,18 @@ export const defaultConfiguration: DocumentationConfiguration = {
   <thead>
     <tr>
       <th>{{#iflng "cs"}}Vlastnost{{lng}}Property{{/iflng}}</th>
-      <th>{{#iflng "cs"}}Definiční obor vlastnosti{{lng}}Property domain{{/iflng}}</th>
-      <th>{{#iflng "cs"}}Použito pro profil třídy{{lng}}Used for class profile{{/iflng}}</th>
+      <th>{{#iflng "cs"}}Přiřazeno k profilu třídy{{lng}}Assigned to class profile{{/iflng}}</th>
       <th>{{#iflng "cs"}}Řízený slovník{{lng}}Controlled vocabulary{{/iflng}}</th>
     </tr>
   </thead>
   <tbody>
     {{#each rows}}
       <tr>
-        <td>{{#with property}}{{relation}}{{/with}}</td>
-        <td>{{#each domains}}{{#semanticEntity .}}{{class}}{{else}}{{.}}{{/semanticEntity}}{{#unless @last}}, {{/unless}}{{/each}}</td>
+        <td>
+          {{#each domains}}
+            <div>{{#semanticEntity id}}{{class}}{{else}}{{id}}{{/semanticEntity}}.{{#with property}}{{relation}}{{/with}}</div>
+          {{/each}}
+        </td>
         <td>{{#semanticEntity range}}{{class}}{{else}}{{.}}{{/semanticEntity}}</td>
         <td>
           {{#each vocabularies}}
@@ -538,18 +549,22 @@ export const defaultConfiguration: DocumentationConfiguration = {
 
   <table class="def">
     <tr>
-      <td>{{#iflng "cs"}}IRI profilovaných vztahů{{lng}}Profiled relationship IRI(s){{/iflng}}</td>
+      <td>{{#if @root.options.hideProfileIri}}IRI{{else}}{{#iflng "cs"}}IRI profilovaných vztahů{{lng}}Profiled relationship IRI(s){{/iflng}}{{/if}}</td>
       <td>
         {{#each aggregation.ends.1.conceptIris}}
-          {{#if @index}}<br />{{/if}}
+          {{#if @index}}
+            <br />
+          {{/if}}
           <a href="{{{.}}}">{{prefixed .}}</a>
         {{/each}}
       </td>
     </tr>
+    {{#unless @root.options.hideProfileIri}}
     <tr>
       <td>IRI</td>
       <td><a href="{{{ends.1.iri}}}">{{prefixed ends.1.iri}}</a></td>
     </tr>
+    {{/unless}}
     {{#translate aggregation.ends.1.name}}
     <tr>
       <td>{{#iflng "cs"}}Název{{lng}}Label{{/iflng}}</td>
@@ -565,29 +580,25 @@ export const defaultConfiguration: DocumentationConfiguration = {
     <tr>
       <td>{{#iflng "cs"}}Definiční obor{{lng}}Domain{{/iflng}}</td>
       <td>
-        <a href="{{{href aggregation.ends.0.concept}}}">{{#semanticEntity aggregation.ends.0.concept}}{{#translate aggregation.name}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}{{/semanticEntity}}</a>
-
-        {{cardinality aggregation.ends.0.cardinality}}
+        <a href="{{{href aggregation.ends.0.concept}}}">{{#semanticEntity aggregation.ends.0.concept}}{{#translate aggregation.name}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}{{/semanticEntity}}</a> {{cardinality aggregation.ends.0.cardinality}}
       </td>
     </tr>
     <tr>
       <td>{{#iflng "cs"}}Obor hodnot{{lng}}Range{{/iflng}}</td>
       <td>
-        <a href="{{{href aggregation.ends.1.concept}}}">{{#semanticEntity aggregation.ends.1.concept}}{{#translate aggregation.name}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}{{else}}{{prefixed .}}{{/semanticEntity}}</a>
-
-        {{cardinality aggregation.ends.1.cardinality}}
+        <a href="{{{href aggregation.ends.1.concept}}}">{{#semanticEntity aggregation.ends.1.concept}}{{#translate aggregation.name}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}{{else}}{{prefixed .}}{{/semanticEntity}}</a> {{cardinality aggregation.ends.1.cardinality}}
     </td>
     </tr>
     {{regex-and-examples aggregation.ends.[1]}}
 
-    {{#def "profilesRelationshipChain" "isGeneralization"}}
-      {{#if isGeneralization}}
-        {{#iflng "cs"}}specializuje{{lng}}specializes{{/iflng}}
-        {{else}}
-        {{#iflng "cs"}}profiluje{{lng}}profiles{{/iflng}}
-      {{/if}}
-      {{#ifEquals type.[0] "relationship"}}{{#iflng "cs"}}vlastnost{{lng}}property{{/iflng}}{{/ifEquals}}
-      {{#ifEquals type.[0] "relationship-profile"}}{{#iflng "cs"}}profil{{lng}}property profile{{/iflng}}{{/ifEquals}}
+    {{~#def "profilesRelationshipChain" "isGeneralization"}}
+      {{#if isGeneralization~}}
+        {{#iflng "cs"}}specializuje {{lng}}specializes {{/iflng}}
+      {{~else~}}
+        {{#iflng "cs"}}profiluje {{lng}}profiles {{/iflng}}
+      {{~/if~}}
+      {{#ifEquals type.[0] "relationship"}}{{#iflng "cs"}}vlastnost {{lng}}property {{/iflng}}{{/ifEquals~}}
+      {{#ifEquals type.[0] "relationship-profile"}}{{#iflng "cs"}}profil {{lng}}property profile {{/iflng}}{{/ifEquals~}}
       {{relation}} (<a href="{{{ends.1.iri}}}">{{prefixed ends.1.iri}}</a>)
       {{#if (and (not ./ends.1.descriptionFromProfiled) (non-empty ./ends.1.description))}}
         <br />{{#iflng "cs"}}Definice: {{lng}}Definition: {{/iflng}}<i>{{translate ./ends.1.description}}</i>
@@ -610,7 +621,7 @@ export const defaultConfiguration: DocumentationConfiguration = {
           {{/each}}
         </ul>
       {{/if}}
-    {{/def}}
+    {{/def~}}
 
 
     {{#if (or ./aggregationParents (parentClasses ./id))}}
@@ -654,12 +665,12 @@ export const defaultConfiguration: DocumentationConfiguration = {
   </table>
 </section>`,
 
-    definitions: `{{#def "class"}}<a href="{{{href aggregation.id}}}">{{#translate aggregation.name}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}</a>{{/def}}
-{{#def "relation"}}<a href="{{{href aggregation.ends.1.iri}}}">{{#translate aggregation.ends.1.name}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}</a>{{/def}}
+    definitions: `{{#def "class"}}<a href="{{{href aggregation.id}}}">{{#translate aggregation.name}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}</a>{{/def~}}
+{{#def "relation"}}<a href="{{{href aggregation.ends.1.iri}}}">{{#translate aggregation.ends.1.name}}{{translation}}{{#if otherLang}} (@{{otherLang}}){{/if}}{{else}}<i>{{#iflng "cs"}}beze jména{{lng}}without assigned name{{/iflng}}</i>{{/translate}}</a>{{/def~}}
 {{#def "cardinality"}}
-  {{#if args.[0]}}
+  {{#if args.[0]~}}
     [{{args.[0].[0]}}..{{#if args.[0].[1]}}{{args.[0].[1]}}{{else}}*{{/if}}]
-  {{/if}}
+  {{~/if}}
 {{/def}}
 {{#def "regex-and-examples" "entity"}}
   {{#if entity.regex}}
@@ -709,12 +720,6 @@ export const defaultConfiguration: DocumentationConfiguration = {
           <td><a href="{{{relativePath URL}}}">{{relativePath URL}}</a></td>
         </tr>
       {{/each}}
-      {{#if externalArtifacts.catalog}}
-        <tr>
-          <td>{{#iflng "cs"}}Katalog řízených slovníků{{lng}}Controlled vocabulary catalog{{/iflng}}</td>
-          <td><a href="{{{relativePath externalArtifacts.catalog.[0].URL}}}">{{relativePath externalArtifacts.catalog.[0].URL}}</a></td>
-        </tr>
-      {{/if}}
       {{#each externalArtifacts.structure-model}}
         <tr>
           <td>{{#iflng "cs"}}Popis strukturálního modelu{{lng}}Description of structure model{{/iflng}}</td>
@@ -806,9 +811,27 @@ var respecConfig = {
     padding: 3px 10px;
   }
 
-  /* An IRI has no spaces to break at, so it may wrap anywhere instead of widening the table. */
+  /* The concept scheme IRI is on its own line under the name. An IRI has no spaces to break at, so it wraps anywhere. */
   table.def.cv-list .cv-iri {
+    display: block;
     overflow-wrap: anywhere;
+  }
+
+  .cv-tag {
+    display: inline-block;
+    margin-left: 0.5em;
+    padding: 0 0.6em;
+    border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+    border-radius: 1em;
+    background: color-mix(in srgb, currentColor 8%, transparent);
+    font-size: 0.75em;
+    white-space: nowrap;
+  }
+
+  /* Columns with a short content are as narrow as the content. */
+  table.def.cv-list .cv-narrow {
+    width: 1%;
+    white-space: nowrap;
   }
 
   /* ReSpec shows the header row of a definition table as an italic body row, so it is marked out as a header. */
@@ -817,10 +840,6 @@ var respecConfig = {
     font-weight: bold;
     background: color-mix(in srgb, currentColor 8%, transparent);
     border-bottom: 2px solid color-mix(in srgb, currentColor 35%, transparent);
-  }
-
-  table.def.cv-list .cv-center {
-    text-align: center;
   }
 
   a.cv-link + a.cv-link {

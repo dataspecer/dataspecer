@@ -1,3 +1,4 @@
+import { DataPsmEntityContent } from "../common/entity-content";
 import React, {memo, useMemo} from "react";
 import {Span, sxStyles} from "../styles";
 import {useResource} from "@dataspecer/federated-observable-store-react/use-resource";
@@ -14,7 +15,7 @@ export const DataPsmAttributeItem: React.FC<{iri: string} & RowSlots> = memo((pr
   const {resource: dataPsmAttribute} = useResource<DataPsmAttribute>(props.iri);
   const {resource: pimAttribute} = useResource<SemanticModelRelationship>(dataPsmAttribute?.dataPsmInterpretation ?? null);
 
-  const thisStartRow = <>
+  const thisStartRow = <DataPsmEntityContent iri={props.iri}>
     <DataPsmGetLabelAndDescription dataPsmResourceIri={props.iri}>
       {(label, description) =>
         <Span title={description} sx={sxStyles.attribute}>{label}</Span>
@@ -33,7 +34,7 @@ export const DataPsmAttributeItem: React.FC<{iri: string} & RowSlots> = memo((pr
     {pimAttribute && (" " + getCardinalityFromResource(dataPsmAttribute, pimAttribute))}
 
     <ProfileInformation id={props.iri} />
-  </>;
+  </DataPsmEntityContent>;
 
   const startRow = props.startRow ? [...props.startRow, thisStartRow] : [thisStartRow];
 
@@ -42,7 +43,7 @@ export const DataPsmAttributeItem: React.FC<{iri: string} & RowSlots> = memo((pr
   return <>
     <DataPsmBaseRow
       {...props}
-      icon={<RemoveIcon style={{verticalAlign: "middle"}} />}
+      icon={<DataPsmEntityContent iri={props.iri}><RemoveIcon style={{verticalAlign: "middle"}} /></DataPsmEntityContent>}
       startRow={startRow}
       iris={iris}
     />

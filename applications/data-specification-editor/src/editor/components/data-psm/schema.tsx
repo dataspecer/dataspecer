@@ -1,3 +1,4 @@
+import { useIsPsmEntityEditable } from "../../hooks/use-is-psm-entity-editable";
 import { DataPsmClass, DataPsmSchema } from "@dataspecer/core/data-psm/model";
 import { useFederatedObservableStore } from "@dataspecer/federated-observable-store-react/store";
 import { useResource } from "@dataspecer/federated-observable-store-react/use-resource";
@@ -16,7 +17,7 @@ import { ProfileInformation } from "./profiling/profile-information";
 
 export const DataPsmSchemaItem: React.FC<{dataPsmSchemaIri: string}> = ({dataPsmSchemaIri}) => {
   const {resource: dataPsmSchema} = useResource<DataPsmSchema>(dataPsmSchemaIri);
-  const readOnly = false;
+  const readOnly = !useIsPsmEntityEditable(dataPsmSchemaIri);
   const store = useFederatedObservableStore();
   const theme = useTheme();
 
@@ -30,12 +31,12 @@ export const DataPsmSchemaItem: React.FC<{dataPsmSchemaIri: string}> = ({dataPsm
    * When moving items anywhere inside the panel of the current dataPsm schema.
    */
   const itemsDragged = useCallback(({draggableId, destination}: DropResult) => {
-    if (destination) {
+    if (!readOnly && destination) {
       const parent = destination.droppableId.split(" ")[0];
       const property = draggableId.split(" ")[0];
       store.executeComplexOperation(new SetOrder(parent, property, destination.index));
     }
-  }, [store]);
+  }, [store, readOnly]);
 
   const {t} = useTranslation("psm");
 

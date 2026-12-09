@@ -1,54 +1,76 @@
+import type { Operation } from "@dataspecer/core/operation";
+import type { ApplicationProfileEditingOptions } from "../hierarchical-semantic-aggregator/application-profile-editing.ts";
 import {
   ApplicationProfileAggregator,
   EntityModel,
   ExternalModelWithCacheAggregator,
   MergeAggregator,
+  SemanticModelAggregatorEditor,
   SemanticModelAggregator,
   VocabularyAggregator,
-} from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+} from "../hierarchical-semantic-aggregator/index.ts";
 import { getSemanticModelMainEntity, isCachedSubgraph } from "@dataspecer/core-v2/semantic-model/concepts";
 import type { EntityChange, EntityRecord } from "@dataspecer/core/entity-model";
 import type { ModelIdentifier } from "@dataspecer/core/model";
 import { isApplicationProfileHierarchyEntity, isSpecificationHierarchyEntity, isVocabularyHierarchyEntity, type ModelHierarchyEntity, type SpecificationHierarchyEntity } from "@dataspecer/model-hierarchy";
 import { getProvidedSourceSemanticModel } from "./cim-adapter.ts";
 
-const DEFAULT_VOCABULARY_COLOR = "#f9aa49";
-const DEFAULT_COLOR = "#4998f9";
-
-/** Options controlling specification pass-through and root-profile permissions. */
+/**
+ * Determines which concepts a specification exposes to its consumers.
+ */
 export interface SemanticModelAggregatorBuilderOptions {
-  /** Includes local vocabularies and external dependencies in the root output. */
+  /**
+   * Includes local vocabularies and external dependencies in the root output.
+   */
   forcePassThrough?: boolean;
-  /** Allows adding entities to the root specification's profile. */
-  canAddEntities?: boolean;
-  /** Allows modifying the root specification's profile. */
-  canModify?: boolean;
+}
+
+/** Determines how concept selection can enrich the specification's application profile. */
+export interface SemanticModelAggregatorEditorBuilderOptions extends SemanticModelAggregatorBuilderOptions, ApplicationProfileEditingOptions {}
+
+/** Returns the effective semantic entities of a specification at the given model state. */
+export function aggregate(
+  specificationId: ModelIdentifier,
+  hierarchy: EntityRecord<ModelHierarchyEntity>,
+  models: Record<ModelIdentifier, EntityRecord>,
+  options?: SemanticModelAggregatorBuilderOptions,
+): EntityRecord {
+  return build(specificationId, hierarchy, models, undefined, options).getAggregatedEntities();
 }
 
 /**
- * Build semantic model aggregator. If onChange is not provided, then the model
- * is static. Hierarchy changes require building a new aggregator.
- *
- * @param specificationId Identifier of the package to aggregate.
- * @param hierarchy Resolved hierarchy entities, including package specifications.
- * @param models Current semantic model contents.
- * @param onChange Subscribes to semantic model changes; returns an unsubscribe function.
- * @param executeOperation Forwards operations to the corresponding semantic model.
- * @param options Controls pass-through and root-profile editing permissions.
- * Pass-through is always enabled for dependencies. Other profiles are read-only;
- * source vocabulary and cache operations are forwarded.
- * @returns Semantic model aggregator built from the hierarchy and model contents
+ * Builds a view of the effective semantic entities of a specification.
+ * Supplying onChange keeps the view up to date as model entities change.
+ * Changes to the model hierarchy require a new view.
  */
 export function build(
   specificationId: ModelIdentifier,
   hierarchy: EntityRecord<ModelHierarchyEntity>,
   models: Record<ModelIdentifier, EntityRecord>,
   onChange?: (changeListener: (changes: Record<ModelIdentifier, EntityChange[]>) => void) => () => void,
-  executeOperation?: (modelId: ModelIdentifier, operation: any) => void,
   options?: SemanticModelAggregatorBuilderOptions,
 ): SemanticModelAggregator {
-  const builder = new SemanticModelAggregatorBuilder(specificationId, hierarchy, models, onChange, executeOperation, options);
-  return builder.build();
+  return new SemanticModelAggregatorBuilder(specificationId, hierarchy, models, onChange, undefined, {
+    ...options, canAddEntities: false, canModify: false,
+  }).build();
+}
+
+/**
+ * Builds an editor for selecting concepts and enriching a specification's
+ * application profile. Operations are sent to the corresponding semantic models;
+ * their resulting changes keep the aggregated view up to date through onChange.
+ * Selection requires executeOperation to deliver those changes synchronously
+ * through onChange before returning, so dependent operations can read the result.
+ */
+export function buildForEditing(
+  specificationId: ModelIdentifier,
+  hierarchy: EntityRecord<ModelHierarchyEntity>,
+  models: Record<ModelIdentifier, EntityRecord>,
+  onChange: ((changeListener: (changes: Record<ModelIdentifier, EntityChange[]>) => void) => () => void) | undefined,
+  executeOperation: (modelId: ModelIdentifier, operation: Operation) => void,
+  options?: SemanticModelAggregatorEditorBuilderOptions,
+): SemanticModelAggregatorEditor {
+  return new SemanticModelAggregatorBuilder(specificationId, hierarchy, models, onChange, executeOperation, options).build();
 }
 
 /**
@@ -60,7 +82,7 @@ export function build(
  */
 class EntityRecordModel implements EntityModel {
   private readonly modelId: ModelIdentifier;
-  private readonly executeOperationCallback?: (modelId: ModelIdentifier, operation: any) => void;
+  private readonly executeOperationCallback?: (modelId: ModelIdentifier, operation: Operation) => void;
   private readonly subscribers: ((changes: EntityChange[]) => void)[] = [];
   private entities: EntityRecord;
 
@@ -68,7 +90,7 @@ class EntityRecordModel implements EntityModel {
     modelId: ModelIdentifier,
     entities: EntityRecord,
     onChange?: (changeListener: (changes: Record<ModelIdentifier, EntityChange[]>) => void) => () => void,
-    executeOperation?: (modelId: ModelIdentifier, operation: any) => void,
+    executeOperation?: (modelId: ModelIdentifier, operation: Operation) => void,
   ) {
     this.modelId = modelId;
     this.entities = entities;
@@ -106,7 +128,7 @@ class EntityRecordModel implements EntityModel {
     this.subscribers.push(callback);
   }
 
-  executeOperation(operation: any): void {
+  executeOperation(operation: Operation): void {
     this.executeOperationCallback?.(this.modelId, operation);
   }
 }
@@ -118,8 +140,8 @@ class SemanticModelAggregatorBuilder {
   private readonly hierarchy: EntityRecord<ModelHierarchyEntity>;
   private readonly allModels: Record<ModelIdentifier, EntityRecord>;
   private readonly onChange?: (changeListener: (changes: Record<ModelIdentifier, EntityChange[]>) => void) => () => void;
-  private readonly executeOperation?: (modelId: ModelIdentifier, operation: any) => void;
-  private readonly aggregators: Record<ModelIdentifier, SemanticModelAggregator> = {};
+  private readonly executeOperation?: (modelId: ModelIdentifier, operation: Operation) => void;
+  private readonly aggregators: Record<ModelIdentifier, SemanticModelAggregatorEditor> = {};
   private readonly building = new Set<ModelIdentifier>();
   private readonly knownModels: Record<ModelIdentifier, EntityModel> = {};
   private rootProfileId: ModelIdentifier | null = null;
@@ -129,8 +151,8 @@ class SemanticModelAggregatorBuilder {
     hierarchy: EntityRecord<ModelHierarchyEntity>,
     allModels: Record<ModelIdentifier, EntityRecord>,
     onChange: ((changeListener: (changes: Record<ModelIdentifier, EntityChange[]>) => void) => () => void) | undefined,
-    executeOperation: ((modelId: ModelIdentifier, operation: any) => void) | undefined,
-    private readonly options: SemanticModelAggregatorBuilderOptions = {},
+    executeOperation: ((modelId: ModelIdentifier, operation: Operation) => void) | undefined,
+    private readonly options: SemanticModelAggregatorEditorBuilderOptions = {},
   ) {
     this.hierarchy = hierarchy;
     this.allModels = allModels;
@@ -141,7 +163,7 @@ class SemanticModelAggregatorBuilder {
   /**
    * Main entry point: builds the aggregator for the root package
    */
-  build(): SemanticModelAggregator {
+  build(): SemanticModelAggregatorEditor {
     const specification = this.hierarchy[this.specificationId];
     if (!isSpecificationHierarchyEntity(specification)) {
       throw new Error(`Specification '${this.specificationId}' not found in the hierarchy.`);
@@ -153,7 +175,7 @@ class SemanticModelAggregatorBuilder {
   /**
    * Selects the specification's output and includes dependencies in pass-through mode.
    */
-  private buildSpecification(specification: SpecificationHierarchyEntity): SemanticModelAggregator {
+  private buildSpecification(specification: SpecificationHierarchyEntity): SemanticModelAggregatorEditor {
     const passThrough = specification.id !== this.specificationId || (this.options.forcePassThrough ?? false);
     const roots: ModelIdentifier[] = [];
     if (specification.applicationProfile !== null) {
@@ -182,7 +204,7 @@ class SemanticModelAggregatorBuilder {
     return this.mergeIfNecessary([...new Set(roots)].map((modelId) => this.buildModel(modelId)));
   }
 
-  private buildModel(modelId: ModelIdentifier): SemanticModelAggregator {
+  private buildModel(modelId: ModelIdentifier): SemanticModelAggregatorEditor {
     if (this.aggregators[modelId]) {
       return this.aggregators[modelId];
     }
@@ -195,7 +217,7 @@ class SemanticModelAggregatorBuilder {
     }
     this.building.add(modelId);
 
-    let aggregator: SemanticModelAggregator;
+    let aggregator: SemanticModelAggregatorEditor;
     if (isSpecificationHierarchyEntity(entity)) {
       aggregator = this.buildSpecification(entity);
     } else if (isApplicationProfileHierarchyEntity(entity)) {
@@ -232,17 +254,16 @@ class SemanticModelAggregatorBuilder {
 
   private buildApplicationProfile(
     modelId: ModelIdentifier,
-    profiles: SemanticModelAggregator,
-  ): SemanticModelAggregator {
+    profiles: SemanticModelAggregatorEditor,
+  ): SemanticModelAggregatorEditor {
     const isRootProfile = modelId === this.rootProfileId;
-    const aggregator = new ApplicationProfileAggregator(this.getSemanticModel(modelId), profiles, true)
+    return new ApplicationProfileAggregator(this.getSemanticModel(modelId), profiles, true)
       .setCanAddEntities(isRootProfile && (this.options.canAddEntities ?? true))
-      .setCanModify(isRootProfile && (this.options.canModify ?? true));
-    (aggregator.thisVocabularyChain as any)["color"] = DEFAULT_COLOR;
-    return aggregator;
+      .setCanModify(isRootProfile && (this.options.canModify ?? true))
+      .setCanAddDuplicateProfiles(this.options.canAddDuplicateProfiles ?? true);
   }
 
-  private buildVocabulary(modelId: ModelIdentifier): SemanticModelAggregator {
+  private buildVocabulary(modelId: ModelIdentifier): SemanticModelAggregatorEditor {
     const model = this.getSemanticModel(modelId);
     const mainEntity = getSemanticModelMainEntity(model.getEntities());
 
@@ -250,20 +271,16 @@ class SemanticModelAggregatorBuilder {
 
     if (isCachedSubgraph(vocabularySource)) {
       const cimAdapter = getProvidedSourceSemanticModel(vocabularySource);
-      const aggregator = new ExternalModelWithCacheAggregator(model, cimAdapter);
-      (aggregator.thisVocabularyChain as any)["color"] = DEFAULT_VOCABULARY_COLOR;
-      return aggregator;
+      return new ExternalModelWithCacheAggregator(model, cimAdapter);
     }
 
-    const aggregator = new VocabularyAggregator(model);
-    (aggregator.thisVocabularyChain as any)["color"] = DEFAULT_VOCABULARY_COLOR;
-    return aggregator;
+    return new VocabularyAggregator(model);
   }
 
   /**
    * Merge multiple aggregators into one, or return single if only one provided
    */
-  private mergeIfNecessary(aggregators: SemanticModelAggregator[]): SemanticModelAggregator {
+  private mergeIfNecessary(aggregators: SemanticModelAggregatorEditor[]): SemanticModelAggregatorEditor {
     if (aggregators.length === 1) {
       return aggregators[0]!;
     }

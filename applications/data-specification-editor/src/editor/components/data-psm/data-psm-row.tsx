@@ -1,3 +1,4 @@
+import { useIsPsmEntityEditable } from "../../hooks/use-is-psm-entity-editable";
 import React, {useCallback, useMemo} from "react";
 import {useResource} from "@dataspecer/federated-observable-store-react/use-resource";
 import {DataPsmAssociationEnd, DataPsmAttribute, DataPsmClass, DataPsmClassReference, DataPsmContainer, DataPsmExternalRoot, DataPsmInclude, DataPsmOr} from "@dataspecer/core/data-psm/model";
@@ -103,7 +104,8 @@ export const DataPsmObjectType: React.FC<RowSlots & ObjectContext & {
 
   const {resource} = useResource(props.iri);
 
-  const canBeWrappedInOR = !DataPsmOr.is(resource) && props.contextType !== "or";
+  const editable = useIsPsmEntityEditable(props.iri);
+  const canBeWrappedInOR = editable && !DataPsmOr.is(resource) && props.contextType !== "or";
 
   const wrapWithOr = useCallback(() =>
       store.executeComplexOperation(new WrapWithOr(props.iri!))

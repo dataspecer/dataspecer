@@ -10,8 +10,8 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { LanguageStringFallback, LanguageStringUndefineable } from "../../helper/LanguageStringComponents";
 import { SlovnikGovCzGlossary } from "../../slovnik.gov.cz/SlovnikGovCzGlossary";
-import { ExternalEntityWrapped } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
-import { ExternalEntityBadge } from "../../entity-badge";
+import { ExternalSemanticEntity } from "@dataspecer/specification/hierarchical-semantic-aggregator";
+import { ProfileCreationBadge } from "../../profile-creation-badge";
 
 const ControlledVocabularySpan = styled("span")(({theme}) => ({
     fontWeight: "bold",
@@ -19,19 +19,21 @@ const ControlledVocabularySpan = styled("span")(({theme}) => ({
 }));
 
 export const AssociationItem: React.FC<{
-    relationship: ExternalEntityWrapped<SemanticModelRelationship>,
+    relationship: ExternalSemanticEntity<SemanticModelRelationship>,
+    createsProfile: boolean,
     onClick: () => void,
     selected: boolean,
     onDetail: () => void,
     orientation: boolean, // whether the association is forward association
-    allEntities: ExternalEntityWrapped[],
+    allEntities: ExternalSemanticEntity[],
 }> = (props) => {
     const {t} = useTranslation("ui");
+    const {t: surroundingsT} = useTranslation("interpretedSurrounding");
 
-    const relationship = props.relationship.aggregatedEntity;
+    const relationship = props.relationship;
     const correctEnd = relationship.ends[props.orientation ? 1 : 0];
-    const cls = props.allEntities.find(e => e.aggregatedEntity.id === correctEnd.concept) as ExternalEntityWrapped<SemanticModelClass>;
-    const hasAssignedControlledVocabulary = hasControlledVocabulary(cls?.aggregatedEntity);
+    const cls = props.allEntities.find(e => e.id === correctEnd.concept) as ExternalSemanticEntity<SemanticModelClass>;
+    const hasAssignedControlledVocabulary = hasControlledVocabulary(cls);
 
 
     return <ListItem role={undefined} dense button onClick={props.onClick}>
@@ -53,13 +55,16 @@ export const AssociationItem: React.FC<{
                 </LanguageStringUndefineable>
             </Box>}>
             <strong><LanguageStringFallback from={relationship.ends[1].name} fallback={<i>{t("no title")}</i>}/></strong>
-            <ExternalEntityBadge entity={props.relationship} />
             <SlovnikGovCzGlossary cimResourceIri={relationship.ends[1].iri as string}/>
             {props.orientation ?
                 <ArrowForwardIcon fontSize={"small"} color={"disabled"} sx={{verticalAlign: "middle", mx: "1rem"}} /> :
                 <ArrowBackIcon fontSize={"small"} color={"disabled"} sx={{verticalAlign: "middle", mx: "1rem"}} />
             }
-            <span><LanguageStringFallback from={cls?.aggregatedEntity.name ?? {}} fallback={<i>{t("no title")}</i>}/></span>
+            <span><LanguageStringFallback from={cls?.name ?? {}} fallback={<i>{t("no title")}</i>}/></span>
+            {props.createsProfile && <ProfileCreationBadge
+                label={surroundingsT("create profile")}
+                explanation={surroundingsT("create profile explanation")}
+            />}
         </ListItemText>
 
         <IconButton size="small" onClick={event => {props.onDetail(); event.stopPropagation();}}><InfoTwoToneIcon fontSize="inherit" /></IconButton>

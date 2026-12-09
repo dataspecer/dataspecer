@@ -17,7 +17,6 @@ import CallSplitIcon from '@mui/icons-material/CallSplit';
 import CodeIcon from '@mui/icons-material/Code';
 import SearchIcon from '@mui/icons-material/Search';
 import { CreateRootOr } from "../../operations/create-root-or";
-import { LocalEntityWrapped } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
 
 function formatString(input: string, args: {[key: string]: string}): string {
     return input.replace(/{([^}]+)}/g, (match, key) => args[key]);
@@ -35,7 +34,7 @@ const ButtonSetRoot: React.FC = () => {
   const menuOpen = useToggle(false);
 
   const setRootClass = useCallback(async (cls: string) => {
-    const addedClass = (semanticModelAggregator.getLocalEntity(cls) as LocalEntityWrapped<SemanticModelClass>).aggregatedEntity;
+    const addedClass = (semanticModelAggregator.getLocalEntity(cls) as SemanticModelClass);
 
     const newSchemaLabel = Object.fromEntries(
       languages.map(
@@ -83,10 +82,10 @@ const ButtonSetRoot: React.FC = () => {
 
   const setRootOr = useCallback(() => {
     if (dataSpecificationIri && dataPsmSchemaIri) {
-      store.executeComplexOperation(new CreateRootOr(dataSpecifications[dataSpecificationIri].localSemanticModelIds[0] as string, dataPsmSchemaIri));
+      store.executeComplexOperation(new CreateRootOr(dataPsmSchemaIri));
       menuOpen.close();
     }
-  }, [dataSpecificationIri, dataPsmSchemaIri, store, dataSpecifications, menuOpen]);
+  }, [dataSpecificationIri, dataPsmSchemaIri, store, menuOpen]);
 
   return <>
     <ButtonGroup variant="contained" ref={buttonRef}>

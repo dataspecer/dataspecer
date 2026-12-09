@@ -1,4 +1,5 @@
 import React, {useCallback, useEffect, useState} from "react";
+import {useReadOnly} from "./read-only-context";
 
 /**
  * This hook calls save method when user requests it if the first argument is
@@ -8,6 +9,8 @@ import React, {useCallback, useEffect, useState} from "react";
  * through {@link useSaveHandlerProvider}
  */
 export function useSaveHandler(hasUnsavedChanges: boolean, save: () => unknown | Promise<unknown>) {
+    const readOnly = useReadOnly();
+    hasUnsavedChanges = !readOnly && hasUnsavedChanges;
     const dialogSaveStatusContext = React.useContext(SaveHandlerContext);
     const saveChanges = useCallback(() => dialogSaveStatusContext.triggerSaveListeners(), [dialogSaveStatusContext]);
     const saveWrapper = useCallback(() => {

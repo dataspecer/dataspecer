@@ -1,5 +1,4 @@
-import { DeepPartial } from "@dataspecer/core/core/utilities/deep-partial";
-import { DataSpecificationConfiguration } from "@dataspecer/core/data-specification/configuration";
+import { DataSpecificationConfiguration, DataSpecificationConfigurationInput } from "@dataspecer/core/data-specification/configuration";
 import { Box, FormGroup, Grid, Typography } from "@mui/material";
 import { FC } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,9 +6,9 @@ import { InfoHelp } from "../../../../components/info-help";
 import { SelectWithDefault, SwitchWithDefault, TextFieldWithDefault } from "../ui-components/index";
 
 export const DataSpecification: FC<{
-  input: DeepPartial<DataSpecificationConfiguration>,
+  input: DataSpecificationConfigurationInput,
   defaultObject?: DataSpecificationConfiguration,
-  onChange: (options: DeepPartial<DataSpecificationConfiguration>) => void,
+  onChange: (options: DataSpecificationConfigurationInput) => void,
 }> = ({ input, onChange, defaultObject }) => {
   const {t} = useTranslation("detail");
 
@@ -95,6 +94,32 @@ export const DataSpecification: FC<{
       </Grid>
     </Grid>
 
+
+    <Typography variant="h6" sx={{ mt: 6 }}>Controlled vocabularies</Typography>
+    <Grid container rowGap={1}>
+      <Grid item xs={12} sx={{display: "flex", alignItems: "center"}}>
+        <SwitchWithDefault
+          label="Require a value from the vocabulary with the usage recommended"
+          current={input ?? {}}
+          itemKey="requireRecommendedControlledVocabularyValue"
+          onChange={onChange}
+          default={defaultObject}
+          undefinedIs={false}
+        />
+        <div><InfoHelp text={t('controlled vocabularies.recommended usage.require value.help')} /></div>
+      </Grid>
+      <Grid item xs={12} sx={{display: "flex", alignItems: "center"}}>
+        <SwitchWithDefault
+          label="Allow only values from the vocabulary with the usage recommended"
+          current={input ?? {}}
+          itemKey="restrictToRecommendedControlledVocabulary"
+          onChange={onChange}
+          default={defaultObject}
+          undefinedIs={false}
+        />
+        <div><InfoHelp text={t('controlled vocabularies.recommended usage.restrict values.help')} /></div>
+      </Grid>
+    </Grid>
 
     <Typography variant="h6" sx={{ mt: 6 }}>Generated artifacts</Typography>
     <Grid container rowGap={1}>
