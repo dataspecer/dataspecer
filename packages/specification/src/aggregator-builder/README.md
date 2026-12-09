@@ -23,7 +23,9 @@ These entry points share the implementation in `@dataspecer/specification/hierar
 
 The root specification exposes only its application profile, or its local vocabularies if there is no profile. With `forcePassThrough`, it also exposes its local vocabularies and external dependencies. Referenced specifications always use pass-through, recursively including their profiles, local vocabularies, and external dependencies.
 
-Only the application profile referenced by the root specification receives `canAddEntities` and `canModify`. All other profiles are read-only. Operations on source vocabularies and external-model caches are still forwarded, allowing external entities to be loaded for profiling.
+Class search and enrichment stop at each referenced specification’s application profile. Its existing classes can be profiled in the current specification. Its underlying vocabularies still supply inherited values for existing entities. A referenced specification without an application profile exposes its vocabularies for selection.
+
+Only the current specification’s application profile receives `canAddEntities` and `canModify`. Model writes are limited to direct children of the current package, and RDFS snapshots are read-only. A directly owned external cache can load missing entities for profiling. A cache in a referenced specification exposes only its stored entities.
 
 Disabling `canAddDuplicateProfiles` prevents creating another class or relationship profile of an immediate source entity already profiled in the target model. Existing profiles remain available for reuse and modification. This compares source entity identifiers, without following the profiling chain. Creating a profile of an entity in the same model is always rejected; profiles from upstream models can still be profiled.
 
@@ -37,6 +39,6 @@ Search results are transient: their actions reference the aggregator that offere
 
 Each semantic model is wrapped and subscribed to once per build, even when shared by several dependencies. Entity changes update the aggregation; hierarchy changes require a new build. Cyclic aggregation dependencies are rejected. Empty outputs are supported.
 
-Changes within a model batch are applied in order, with only the final state of each entity projected. Changing a model's base IRI recomputes its effective IRIs from raw entities. Merge collisions use the stronger-semantics policy, with ties resolved by the declared model order, independently of update history. Returned live records must be treated as read-only.
+Changes within a model batch are applied in order, with only the final state of each entity projected. Changing a model's base IRI recomputes its effective IRIs from raw entities. An application profile always exposes its own effective entity when its ID also exists in the source. In pass-through mode, deleting the profile entity reveals the current source entity. Merges among source models use the stronger-semantics policy, with ties resolved by the declared model order. Returned live records must be treated as read-only.
 
 Editor selection currently requires operation dispatch to report resulting entity changes synchronously, before the dispatch callback returns. The editor reads the resulting projection immediately to construct dependent operations. An asynchronous command transport needs an explicit completion contract before it can be used here.

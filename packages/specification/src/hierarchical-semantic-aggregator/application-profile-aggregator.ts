@@ -47,7 +47,21 @@ function iriGetLastChunk(iri: string | null | undefined) {
 }
 
 /**
- * This class aggregates single AP in the root that may profile multiple vocabularies.
+ * Resolves an application profile's effective entities from its sources.
+ *
+ * `passThrough` is a special mode that allows the aggregator to expose source
+ * entities as well. Without it, only the profiled entities that live in the AP
+ * are exposed. Basically an AP is a barrier. Anything that AP uses cannot leak.
+ * But due to historical reasons, some specifications actually rely on this
+ * behavior. So this is a special mode that allows it.
+ *
+ * So for example if this AP profiles FOAF, for example, then the profile that
+ * profiles this profile still can use entities such as foaf:Person even without
+ * explicitly profiling FOAF vocabulary.
+ *
+ * First, we need to fix CME to be strict. Then we can set the strict mode as a
+ * default (passThrough=false). This is only for backward compatibility, we do
+ * not want to encourage this behavior.
  */
 export class ApplicationProfileAggregator implements SemanticModelAggregatorEditor {
   /**
@@ -76,9 +90,10 @@ export class ApplicationProfileAggregator implements SemanticModelAggregatorEdit
   private readonly sourceEntities: EntityRecord = {};
 
   /**
-   * Aggregated entities by this model - the final result.
+   * Effective local entities used for profile editing and search.
    */
   private readonly entities: EntityRecord = {};
+  private readonly exposedEntities: EntityRecord = {};
 
   /**
    * Tuple X,Y: Entity X from this profile depends on entity Y from either this profile or the source model.
@@ -98,19 +113,30 @@ export class ApplicationProfileAggregator implements SemanticModelAggregatorEdit
   private allowOnlyProfiledEntities: boolean = false;
   private profileBaseIri: string;
 
-  constructor(profile: EntityModel, source: SemanticModelAggregatorEditor, allowOnlyProfiledEntities: boolean = false, profileEntityAggregator?: SemanticProfileAggregator) {
+  constructor(
+    profile: EntityModel,
+    source: SemanticModelAggregatorEditor,
+    allowOnlyProfiledEntities: boolean = false,
+    profileEntityAggregator?: SemanticProfileAggregator,
+    private readonly passThrough = false,
+  ) {
     this.profile = profile;
     this.profileBaseIri = getModelBaseIri(profile.getEntities());
     this.source = source;
     this.profileEntityAggregator = profileEntityAggregator ?? createSemanticProfileAggregator();
     this.allowOnlyProfiledEntities = allowOnlyProfiledEntities;
 
-    this.updateSourceEntities(source.getAggregatedEntities());
+    Object.assign(this.sourceEntities, source.getAggregatedEntities());
     source.subscribeToChanges((updated, removed) => {
       this.updateSourceEntities(updated, removed);
     });
 
     this.updateLocalEntities(this.profile.getEntities(), []);
+    if (passThrough) {
+      for (const entity of Object.values(this.sourceEntities)) {
+        this.exposedEntities[entity.id] ??= entity;
+      }
+    }
     this.profile.subscribeToChanges((changes) => {
       const [updated, removed] = splitEntityChanges(changes);
       const baseIri = getModelBaseIri(this.profile.getEntities());
@@ -158,14 +184,15 @@ export class ApplicationProfileAggregator implements SemanticModelAggregatorEdit
     }
 
     const toNotify = new Set<string>();
-    for (const changedEntity of [...Object.keys(entities), ...removed]) {
+    const changedIds = [...Object.keys(entities), ...removed];
+    for (const changedEntity of changedIds) {
       for (const e of this.dependsOn.getBySecond(changedEntity)) {
         toNotify.add(e);
       }
     }
 
     // Based on entity dependencies we are notifying the following entities
-    this.updateEntities([...toNotify]);
+    this.updateEntities([...toNotify], this.passThrough ? changedIds : []);
   }
 
   /**
@@ -191,19 +218,18 @@ export class ApplicationProfileAggregator implements SemanticModelAggregatorEdit
    * Called when there is a change in the source entities or profile entities.
    * @param toUpdate List of aggregated
    */
-  private updateEntities(toUpdate: string[]) {
-    const updated: EntityRecord = {};
-    const removed: string[] = [];
+  private updateEntities(toUpdate: string[], sourceChanges: string[] = []) {
+    const changedIds = new Set(sourceChanges);
 
     let entityId: string | undefined;
     // Newly discovered entities should be at the end to not cause infinite loop by accident
     while ((entityId = toUpdate.pop())) {
+      changedIds.add(entityId);
       const entity = this.profileEntities[entityId];
 
       if (!entity) {
         // Entity is removed
         if (this.entities[entityId]) {
-          removed.push(entityId);
           delete this.entities[entityId];
           this.dependsOn.deleteFirst(entityId);
           toUpdate.push(...this.dependsOn.getBySecond(entityId));
@@ -231,7 +257,6 @@ export class ApplicationProfileAggregator implements SemanticModelAggregatorEdit
           this.entities[entity.id] = updatedEntity;
           this.dependsOn.overrideByFirst(entity.id, SemanticClassProfileAggregator.dependencies(entity));
           toUpdate.push(...this.dependsOn.getBySecond(entity.id));
-          updated[entity.id] = updatedEntity;
         } else if (isControlledVocabularyAssignment(entity)) {
           // add controlled vocabulary entities into the aggregation result
           const updatedEntity = entity;
@@ -240,7 +265,6 @@ export class ApplicationProfileAggregator implements SemanticModelAggregatorEdit
           // The class profile that owns the assignment is re-aggregated when the assignment is edited,
           // which is not a change of the profile itself.
           toUpdate.push(...this.dependsOn.getBySecond(entity.id));
-          updated[entity.id] = updatedEntity;
         } else if (isSemanticModelRelationshipProfile(entity)) {
           // todo: we need to handle the case with local relations!
           const profiledEntities = entity.ends
@@ -256,14 +280,12 @@ export class ApplicationProfileAggregator implements SemanticModelAggregatorEdit
           this.entities[entity.id] = updatedEntity;
           this.dependsOn.overrideByFirst(entity.id, entity.ends.map((end) => end.profiling).flat());
           toUpdate.push(...this.dependsOn.getBySecond(entity.id));
-          updated[entity.id] = updatedEntity;
         } else if (isSemanticModelClass(entity)) {
           if (!this.allowOnlyProfiledEntities) {
             // ! We do not allow not profiled classes and relationships in the final result
             const updatedEntity = entity;
             this.entities[entity.id] = updatedEntity;
             this.dependsOn.deleteFirst(entity.id); // class is independent
-            updated[entity.id] = updatedEntity;
           }
           toUpdate.push(...this.dependsOn.getBySecond(entity.id));
         } else if (isSemanticModelRelationship(entity)) {
@@ -271,7 +293,6 @@ export class ApplicationProfileAggregator implements SemanticModelAggregatorEdit
             const updatedEntity = entity;
             this.entities[entity.id] = updatedEntity;
             this.dependsOn.deleteFirst(entity.id); // relationship is profile-independent
-            updated[entity.id] = updatedEntity;
           }
           toUpdate.push(...this.dependsOn.getBySecond(entity.id));
         } else if (isSemanticModelGeneralization(entity)) {
@@ -279,19 +300,24 @@ export class ApplicationProfileAggregator implements SemanticModelAggregatorEdit
           this.entities[entity.id] = updatedEntity;
           this.dependsOn.deleteFirst(entity.id); // generalization is profile-independent
           toUpdate.push(...this.dependsOn.getBySecond(entity.id));
-          updated[entity.id] = updatedEntity;
         }
       }
     }
 
-    this.notifySubscribers(updated, removed);
-  }
-
-  /**
-   * Notifies all subscribers about the change that is already in entities.
-   */
-  private notifySubscribers(changed: typeof this.entities, removed: (keyof typeof this.entities)[]) {
-    this.subscribers.forEach((subscriber) => subscriber(changed, removed));
+    const updated: EntityRecord = {};
+    const removed: string[] = [];
+    for (const id of changedIds) {
+      const entity = this.entities[id] ?? (this.passThrough ? this.sourceEntities[id] : undefined);
+      if (entity === this.exposedEntities[id]) continue;
+      if (entity) {
+        this.exposedEntities[id] = entity;
+        updated[id] = entity;
+      } else {
+        delete this.exposedEntities[id];
+        removed.push(id);
+      }
+    }
+    this.subscribers.forEach(subscriber => subscriber(updated, removed));
   }
 
   /**
@@ -554,7 +580,7 @@ export class ApplicationProfileAggregator implements SemanticModelAggregatorEdit
   }
 
   getLocalEntity(id: string): Entity | null {
-    return this.entities[id] ?? null;
+    return this.exposedEntities[id] ?? null;
   }
 
   subscribeToChanges(callback: (updated: EntityRecord, removed: string[]) => void) {
@@ -562,7 +588,7 @@ export class ApplicationProfileAggregator implements SemanticModelAggregatorEdit
   }
 
   getAggregatedEntities(): EntityRecord {
-    return this.entities;
+    return this.exposedEntities;
   }
 
   /**

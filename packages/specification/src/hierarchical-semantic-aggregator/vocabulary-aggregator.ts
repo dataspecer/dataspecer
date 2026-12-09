@@ -8,21 +8,17 @@ import { createDefaultNoProfileAggregator, NoProfileAggregator } from "./utils/n
 import { EntityModel, getModelBaseIri, splitEntityChanges } from "./utils/entity-model.ts";
 
 export class VocabularyAggregator implements SemanticModelAggregatorEditor {
-  private readonly vocabulary: EntityModel;
   private readonly entities: EntityRecord = {};
   private readonly subscribers: Set<(updated: EntityRecord, removed: string[]) => void> = new Set();
   private baseIri: string;
-  private readonly noProfileAggregator: NoProfileAggregator;
 
-  constructor(vocabulary: EntityModel) {
-    this.vocabulary = vocabulary;
-    this.baseIri = getModelBaseIri(vocabulary.getEntities());
-    this.noProfileAggregator = createDefaultNoProfileAggregator();
+  constructor(protected readonly vocabulary: EntityModel, private readonly noProfileAggregator: NoProfileAggregator | null = createDefaultNoProfileAggregator()) {
+    this.baseIri = noProfileAggregator ? getModelBaseIri(vocabulary.getEntities()) : "";
 
     this.updateLocalEntities(this.vocabulary.getEntities(), []);
     this.vocabulary.subscribeToChanges((changes) => {
       const [updated, removed] = splitEntityChanges(changes);
-      const baseIri = getModelBaseIri(this.vocabulary.getEntities());
+      const baseIri = noProfileAggregator ? getModelBaseIri(this.vocabulary.getEntities()) : "";
       const baseIriChanged = baseIri !== this.baseIri;
       this.baseIri = baseIri;
       this.updateLocalEntities(baseIriChanged ? this.vocabulary.getEntities() : updated, removed);
@@ -38,14 +34,16 @@ export class VocabularyAggregator implements SemanticModelAggregatorEditor {
       if (isMainSemanticModelEntity(entity)) {
         continue;
       }
-      let aggregatedEntity = withAbsoluteIri(entity as SemanticModelEntity, this.baseIri);
-      if (isSemanticModelClass(aggregatedEntity)) {
-        aggregatedEntity = this.noProfileAggregator.aggregateSemanticModelClass(aggregatedEntity);
-      } else if (isSemanticModelRelationship(aggregatedEntity)) {
-        aggregatedEntity = this.noProfileAggregator.aggregateSemanticModelRelationship(aggregatedEntity);
+      let update = entity;
+      if (this.noProfileAggregator) {
+        const absolute = withAbsoluteIri(entity as SemanticModelEntity, this.baseIri);
+        update = absolute;
+        if (isSemanticModelClass(absolute)) {
+          update = this.noProfileAggregator.aggregateSemanticModelClass(absolute);
+        } else if (isSemanticModelRelationship(absolute)) {
+          update = this.noProfileAggregator.aggregateSemanticModelRelationship(absolute);
+        }
       }
-
-      const update = aggregatedEntity;
       this.entities[entity.id] = update;
       toUpdate[entity.id] = update;
     }

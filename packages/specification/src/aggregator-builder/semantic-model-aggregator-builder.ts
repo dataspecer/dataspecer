@@ -9,7 +9,7 @@ import {
   SemanticModelAggregator,
   VocabularyAggregator,
 } from "../hierarchical-semantic-aggregator/index.ts";
-import { getSemanticModelMainEntity, isCachedSubgraph } from "@dataspecer/core-v2/semantic-model/concepts";
+import { getSemanticModelMainEntity, isCachedSubgraph, isRdfsSnapshot } from "@dataspecer/core-v2/semantic-model/concepts";
 import type { EntityChange, EntityRecord } from "@dataspecer/core/entity-model";
 import type { ModelIdentifier } from "@dataspecer/core/model";
 import { isApplicationProfileHierarchyEntity, isSpecificationHierarchyEntity, isVocabularyHierarchyEntity, type ModelHierarchyEntity, type SpecificationHierarchyEntity } from "@dataspecer/model-hierarchy";
@@ -129,7 +129,10 @@ class EntityRecordModel implements EntityModel {
   }
 
   executeOperation(operation: Operation): void {
-    this.executeOperationCallback?.(this.modelId, operation);
+    if (!this.executeOperationCallback) {
+      throw new Error(`Model '${this.modelId}' is read only.`);
+    }
+    this.executeOperationCallback(this.modelId, operation);
   }
 }
 
@@ -145,6 +148,7 @@ class SemanticModelAggregatorBuilder {
   private readonly building = new Set<ModelIdentifier>();
   private readonly knownModels: Record<ModelIdentifier, EntityModel> = {};
   private rootProfileId: ModelIdentifier | null = null;
+  private readonly directModels = new Set<ModelIdentifier>();
 
   constructor(
     private readonly specificationId: ModelIdentifier,
@@ -169,6 +173,14 @@ class SemanticModelAggregatorBuilder {
       throw new Error(`Specification '${this.specificationId}' not found in the hierarchy.`);
     }
     this.rootProfileId = specification.applicationProfile;
+    if (this.rootProfileId !== null) {
+      this.directModels.add(this.rootProfileId);
+    }
+    for (const id of [...specification.vocabularies, ...specification.usedExternalSpecifications]) {
+      if (isVocabularyHierarchyEntity(this.hierarchy[id])) {
+        this.directModels.add(id);
+      }
+    }
     return this.buildModel(this.specificationId);
   }
 
@@ -177,20 +189,18 @@ class SemanticModelAggregatorBuilder {
    */
   private buildSpecification(specification: SpecificationHierarchyEntity): SemanticModelAggregatorEditor {
     const passThrough = specification.id !== this.specificationId || (this.options.forcePassThrough ?? false);
-    const roots: ModelIdentifier[] = [];
     if (specification.applicationProfile !== null) {
       if (!isApplicationProfileHierarchyEntity(this.hierarchy[specification.applicationProfile])) {
         throw new Error(`Model '${specification.applicationProfile}' is not an application profile in the hierarchy.`);
       }
-      roots.push(specification.applicationProfile);
+      return this.buildModel(specification.applicationProfile);
     }
-    if (specification.applicationProfile === null || passThrough) {
-      for (const modelId of specification.vocabularies) {
-        if (!isVocabularyHierarchyEntity(this.hierarchy[modelId])) {
-          throw new Error(`Model '${modelId}' is not a vocabulary in the hierarchy.`);
-        }
-        roots.push(modelId);
+    const roots: ModelIdentifier[] = [];
+    for (const modelId of specification.vocabularies) {
+      if (!isVocabularyHierarchyEntity(this.hierarchy[modelId])) {
+        throw new Error(`Model '${modelId}' is not a vocabulary in the hierarchy.`);
       }
+      roots.push(modelId);
     }
     if (passThrough) {
       for (const modelId of specification.usedExternalSpecifications) {
@@ -201,7 +211,7 @@ class SemanticModelAggregatorBuilder {
         roots.push(modelId);
       }
     }
-    return this.mergeIfNecessary([...new Set(roots)].map((modelId) => this.buildModel(modelId)));
+    return this.mergeIfNecessary([...new Set(roots)].map(modelId => this.buildModel(modelId)));
   }
 
   private buildModel(modelId: ModelIdentifier): SemanticModelAggregatorEditor {
@@ -246,7 +256,8 @@ class SemanticModelAggregatorBuilder {
     if (!entities) {
       throw new Error(`Model '${modelId}' has no loaded entities.`);
     }
-    const model = new EntityRecordModel(modelId, entities, this.onChange, this.executeOperation);
+    const writable = this.directModels.has(modelId) && !isRdfsSnapshot(getSemanticModelMainEntity(entities)?.source);
+    const model = new EntityRecordModel(modelId, entities, this.onChange, writable ? this.executeOperation : undefined);
 
     this.knownModels[modelId] = model;
     return model;
@@ -257,7 +268,8 @@ class SemanticModelAggregatorBuilder {
     profiles: SemanticModelAggregatorEditor,
   ): SemanticModelAggregatorEditor {
     const isRootProfile = modelId === this.rootProfileId;
-    return new ApplicationProfileAggregator(this.getSemanticModel(modelId), profiles, true)
+    const passThrough = !isRootProfile || (this.options.forcePassThrough ?? false);
+    return new ApplicationProfileAggregator(this.getSemanticModel(modelId), profiles, true, undefined, passThrough)
       .setCanAddEntities(isRootProfile && (this.options.canAddEntities ?? true))
       .setCanModify(isRootProfile && (this.options.canModify ?? true))
       .setCanAddDuplicateProfiles(this.options.canAddDuplicateProfiles ?? true);
@@ -270,6 +282,10 @@ class SemanticModelAggregatorBuilder {
     const vocabularySource = mainEntity?.source;
 
     if (isCachedSubgraph(vocabularySource)) {
+      if (!this.directModels.has(modelId) || !this.executeOperation) {
+        // The cache already contains the external entities as projected by its provider.
+        return new VocabularyAggregator(model, null);
+      }
       const cimAdapter = getProvidedSourceSemanticModel(vocabularySource);
       return new ExternalModelWithCacheAggregator(model, cimAdapter);
     }
