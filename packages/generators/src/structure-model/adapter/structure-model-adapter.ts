@@ -359,7 +359,7 @@ class StructureModelAdapter {
     }
 
     const type = new StructureModelPrimitiveType();
-    type.dataType = attributeData.dataPsmDatatype;
+    type.dataType = attributeData.dataPsmDatatype ?? "http://www.w3.org/2000/01/rdf-schema#Literal";
 
     // JSON specific
     const jsonData = DataPsmJsonPropertyExtension.getExtensionData(attributeData);
