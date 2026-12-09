@@ -192,6 +192,40 @@ describe("aggregation from hierarchy entities", () => {
       .toEqual(["local", "nested-local", "deep", "external"]);
   });
 
+  it("uses the profile on an ID collision and exposes the latest source when the profile entity is deleted", () => {
+    const hierarchy: EntityRecord<ModelHierarchyEntity> = {
+      project: specification("project", ["vocab"], "profile"),
+      profile: profile("profile", ["vocab"]), vocab: vocabulary("vocab"),
+    };
+    const local = classProfile("shared", "base");
+    const source = { ...semanticClass("shared"), name: { en: "Source", cs: "Zdroj" } };
+    const models = {
+      profile: semanticModel("profile", [local]),
+      vocab: semanticModel("vocab", [source, semanticClass("base")]),
+    };
+    const listeners: ((changes: Record<string, EntityChange[]>) => void)[] = [];
+    const view = build("project", hierarchy, models, listener => {
+      listeners.push(listener);
+      return () => {};
+    }, { forcePassThrough: true });
+    const live = view.getAggregatedEntities();
+    const notify = vi.fn();
+    view.subscribeToChanges(notify);
+    expect(live.shared).toMatchObject({ name: { en: "base" }, profiling: ["base"] });
+
+    const changed = { ...source, name: { en: "Updated" } };
+    listeners.forEach(listener => listener({ vocab: [{ previous: source, next: changed }] }));
+    expect(live.shared).toMatchObject({ profiling: ["base"] });
+    listeners.forEach(listener => listener({ profile: [{ previous: local, next: null }] }));
+    expect(live.shared).toMatchObject({ name: changed.name });
+    expect(view.getLocalEntity("shared")).toBe(live.shared);
+    expect(notify).toHaveBeenLastCalledWith({ shared: live.shared }, []);
+
+    listeners.forEach(listener => listener({ vocab: [{ previous: changed, next: null }] }));
+    expect(live.shared).toBeUndefined();
+    expect(notify).toHaveBeenLastCalledWith({}, ["shared"]);
+  });
+
   it("resolves profiles through nested specifications and propagates source updates", () => {
     const source = semanticClass("source");
     const hierarchy: EntityRecord<ModelHierarchyEntity> = {
@@ -248,7 +282,7 @@ describe("aggregation from hierarchy entities", () => {
     expect(executeOperation).toHaveBeenCalledTimes(1);
   });
 
-  it("creates profiles only in the selected specification when selecting a dependency profile", async () => {
+  it.each([false, true])("stops selection at the dependency profile (allow duplicates: %s)", async canAddDuplicateProfiles => {
     const hierarchy: EntityRecord<ModelHierarchyEntity> = {
       project: specification("project", [], "outer", ["nested"]),
       nested: specification("nested", ["source"], "inner"),
@@ -259,8 +293,8 @@ describe("aggregation from hierarchy entities", () => {
       source: { source: semanticClass("source") },
     };
     const executeOperation = vi.fn();
-    const aggregator = buildForEditing("project", hierarchy, models, undefined, executeOperation);
-    const results = (await aggregator.search("")).filter(entity => entity.id === "inner-class");
+    const aggregator = buildForEditing("project", hierarchy, models, undefined, executeOperation, { canAddDuplicateProfiles });
+    const results = await aggregator.search("");
     expect(results).toHaveLength(1);
     expect(results[0]!.action).toMatchObject({
       type: "create-profile", targetModelId: "outer",
@@ -278,7 +312,7 @@ describe("aggregation from hierarchy entities", () => {
     expect(executeOperation).toHaveBeenLastCalledWith("inner", operation);
   });
 
-  it("distinguishes an upstream profile from the class it profiles when preventing duplicates", async () => {
+  it("offers only reuse when the only exposed source is already profiled", async () => {
     const hierarchy: EntityRecord<ModelHierarchyEntity> = {
       project: specification("project", [], "outer", ["nested"]),
       nested: specification("nested", ["source"], "inner"),
@@ -291,12 +325,30 @@ describe("aggregation from hierarchy entities", () => {
     };
     const executeOperation = vi.fn();
     const aggregator = buildForEditing("project", hierarchy, models, undefined, executeOperation, { canAddDuplicateProfiles: false });
-    const sources = (await aggregator.search("")).filter(entity => entity.action.type === "create-profile");
-    expect(sources.map(entity => entity.id)).toEqual(["source"]);
-    aggregator.selectSearchResult(sources[0]!);
-    expect(executeOperation).toHaveBeenCalledWith("outer", expect.objectContaining({
-      entity: expect.objectContaining({ profiling: ["source"] }),
-    }));
+    const results = await aggregator.search("");
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ id: "local", action: { type: "reuse" } });
+    expect(aggregator.selectSearchResult(results[0]!).id).toBe("local");
+    expect(executeOperation).not.toHaveBeenCalled();
+  });
+
+  it("searches only loaded classes in a cache owned by a subpackage", async () => {
+    const hierarchy: EntityRecord<ModelHierarchyEntity> = {
+      project: specification("project", [], "profile", ["nested"]), profile: profile("profile", ["nested"]),
+      nested: specification("nested", ["cache"]), cache: { ...vocabulary("cache"), specificationId: "nested" },
+    };
+    const cache = { id: "cache", type: [LOCAL_SEMANTIC_MODEL], source: {
+      type: "subgraph", provider: "sgov", endpoint: "https://example.com/sparql",
+    } satisfies CachedSubgraph };
+    const executeOperation = vi.fn();
+    const editor = buildForEditing("project", hierarchy, {
+      profile: semanticModel("profile"), cache: { cache, loaded: semanticClass("loaded") },
+    }, undefined, executeOperation);
+    const results = await editor.search("");
+    expect(results).toHaveLength(1);
+    expect(results[0]!.action).toMatchObject({ type: "create-profile", source: { id: "loaded", action: { type: "reuse" } } });
+    editor.selectSearchResult(results[0]!);
+    expect(executeOperation.mock.calls.map(([id]) => id)).toEqual(["profile"]);
   });
 
   it("forwards external cache writes when adding a root profile", async () => {
@@ -400,6 +452,38 @@ describe("aggregation from hierarchy entities", () => {
 
 
 describe("editor application profile permissions", () => {
+  it("keeps RDFS snapshots and vocabularies in reused packages read-only through search and direct dispatch", async () => {
+    const project: PackageEntity = { id: "project", type: [PROJECT_MODEL_MODEL_ENTITY], modelType: LOCAL_PACKAGE,
+      projectId: "project", subModels: ["profile", "snapshot", "reused"], reusedProjects: ["reused"], label: {}, description: {} };
+    const reused: PackageEntity = { ...project, id: "reused", projectId: "reused", subModels: ["other"], reusedProjects: [] };
+    const snapshot = { id: "snapshot", type: [LOCAL_SEMANTIC_MODEL], source: { type: "snapshot", provider: "rdfs", urls: [] } };
+    const models: Record<string, EntityRecord> = {
+      _project_model: {
+        project, reused,
+        ...Object.fromEntries(["profile", "snapshot", "other"].map(id => [id, {
+          id, type: [PROJECT_MODEL_MODEL_ENTITY], modelType: LOCAL_SEMANTIC_MODEL,
+          projectId: id === "other" ? "reused" : "project", label: {}, description: {},
+        }])),
+      },
+      project: {}, reused: {},
+      profile: semanticModel("profile", [classProfile("local", "snapshot-class")]),
+      snapshot: { ...semanticModel("snapshot", [semanticClass("snapshot-class")]), snapshot },
+      other: semanticModel("other", [semanticClass("other-class")]),
+    };
+    const dispatch = vi.fn();
+    const { store, semanticModelAggregator } = getDataSpecificationWithModels("project", models, undefined, dispatch, vi.fn());
+    const results = await semanticModelAggregator.search("");
+    for (const id of ["snapshot", "other"]) {
+      const sourceId = `${id}-class`;
+      const operation = createUpdateEntityOperation(sourceId, {});
+      const { action } = results.find(result => result.id === sourceId)!;
+      if (action.type !== "create-profile") throw new Error("Expected a profile creation choice.");
+      expect(() => action.source.action.aggregator.execOperation(operation)).toThrow("read only");
+      expect(() => store.applyOperation(id, operation)).toThrow("read only");
+    }
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it.each([
     { canModify: false, canAddEntities: false, canAddDuplicateProfiles: false, expectedSources: [] },
     { canModify: true, canAddEntities: false, canAddDuplicateProfiles: false, expectedSources: [] },

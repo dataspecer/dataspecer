@@ -2,6 +2,7 @@ import { getSpecificationConfigurationChain } from "../configuration.ts";
 import type { SemanticModelAggregatorEditor, SemanticModelAggregator } from "../hierarchical-semantic-aggregator/index.ts";
 import { validateApplicationProfileOperations } from "../hierarchical-semantic-aggregator/application-profile-editing.ts";
 import { CONTROLLED_VOCABULARY_MODEL, LOCAL_PACKAGE, V1 } from "@dataspecer/core-v2/model/known-models";
+import { getSemanticModelMainEntity, isRdfsSnapshot } from "@dataspecer/core-v2/semantic-model/concepts";
 import { BaseResource, Package } from "@dataspecer/core-v2/project";
 import { DataSpecification as LegacyDataSpecification } from "@dataspecer/core/data-specification/model";
 import type { EntityChange, EntityRecord } from "@dataspecer/core/entity-model";
@@ -66,9 +67,13 @@ export function getDataSpecificationWithModels(
   const rootProfileId = isSpecificationHierarchyEntity(root) ? root.applicationProfile : null;
   const projectModel = models[PROJECT_MODEL_ID] as EntityRecord<ProjectModelEntity>;
   const dataSpecifications = loadDataSpecifications(projectId, projectModel, models);
-  const structureIds = new Set(Object.values(dataSpecifications).flatMap(specification => specification.dataStructures.map(structure => structure.id)));
-  const editableStructureIds = new Set((dataSpecifications[projectId]?.dataStructures ?? []).map(structure => structure.id));
-  const canModifyModel = (modelId: ModelIdentifier) => canEdit && (!structureIds.has(modelId) || editableStructureIds.has(modelId));
+  const rootPackage = projectModel[projectId] as PackageEntity;
+  const writableModels = new Set(rootPackage.subModels.filter(id => {
+    const model = projectModel[id];
+    return model && !isPackageEntity(model) && !(isSemanticModelType(model.modelType) &&
+      isRdfsSnapshot(getSemanticModelMainEntity(models[id] ?? {})?.source));
+  }));
+  const canModifyModel = (modelId: ModelIdentifier) => canEdit && writableModels.has(modelId);
   const profileModels: Record<ModelIdentifier, EntityRecord> = {};
   for (const entity of Object.values(hierarchy)) {
     if (isApplicationProfileHierarchyEntity(entity)) {
@@ -77,7 +82,7 @@ export function getDataSpecificationWithModels(
   }
   const dispatch = (operations: OperationInModel[]) => {
     if (operations.some(({ modelId }) => !canModifyModel(modelId))) {
-      throw new Error("Cannot modify a structure belonging to another specification.");
+      throw new Error("Cannot modify a read-only model.");
     }
     for (const [modelId, entities] of Object.entries(profileModels)) {
       validateApplicationProfileOperations(entities, operations.filter(item => item.modelId === modelId).map(item => item.operation),
@@ -135,7 +140,7 @@ export function getDataSpecificationWithModels(
       continue;
     }
     try {
-      const aggregator = addSemanticModel(store, packageId, hierarchy, models, profileModels, onChange, executeOperation, { canModify: false, canAddEntities: false });
+      const aggregator = addSemanticModel(store, packageId, hierarchy, models, profileModels, onChange);
       projectSemanticModels[packageId] = aggregator.getAggregatedEntities();
     } catch (error) {
       // A package that cannot be aggregated must not prevent the rest of the
@@ -174,7 +179,7 @@ function addSemanticModel(
   models: Record<ModelIdentifier, EntityRecord>,
   profileModels: Record<ModelIdentifier, EntityRecord>,
   onChange: ((changeListener: (changes: Record<ModelIdentifier, EntityChange[]>) => void) => () => void) | undefined,
-  executeOperation: ((modelId: ModelIdentifier, operation: Operation) => void) | undefined,
+  executeOperation?: (modelId: ModelIdentifier, operation: Operation) => void,
   options?: SemanticModelAggregatorEditorBuilderOptions,
 ): SemanticModelAggregator {
   const aggregator = executeOperation
