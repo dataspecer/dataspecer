@@ -58,8 +58,9 @@ export interface SemanticModelAggregator {
  * created automatically as they select concepts to use in the structure model.
  * This interface supports finding those concepts and adding their profiles.
  *
- * The configured writable models determine the choices offered and where
- * selected concepts are added.
+ * Search, class hierarchy, and surroundings offer entities from eligible
+ * sources according to the editor's write permissions. Manually created
+ * profiles can resolve and inherit values from every aggregated source.
  */
 export interface SemanticModelAggregatorEditor extends SemanticModelAggregator {
   /** Whether the editor may modify this entity in its application profile. */

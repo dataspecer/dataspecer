@@ -102,7 +102,7 @@ class ModelHierarchyBuilder {
       return;
     }
     const pkg = this.projectModel[packageId] as PackageEntity;
-    const specification = this.buildSpecificationHierarchyEntity(packageId);
+    const specification = this.buildSpecificationHierarchyEntity(pkg);
     for (const id of pkg.subModels) {
       const model = this.projectModel[id];
       if (!model) {
@@ -131,19 +131,20 @@ class ModelHierarchyBuilder {
     }
   }
 
-  private buildSpecificationHierarchyEntity(packageId: ModelIdentifier): SpecificationHierarchyEntity {
+  private buildSpecificationHierarchyEntity(pkg: PackageEntity): SpecificationHierarchyEntity {
     const entity: SpecificationHierarchyEntity = {
-      id: packageId,
+      id: pkg.id,
       type: [MODEL_HIERARCHY_SPECIFICATION],
-      modelType: this.projectModel[packageId].modelType,
-      specificationId: packageId,
-      label: this.projectModel[packageId].label,
-      projectId: this.projectModel[packageId].projectId,
+      modelType: pkg.modelType,
+      specificationId: pkg.id,
+      label: pkg.label,
+      projectId: pkg.projectId,
       vocabularies: [],
       applicationProfile: null,
       usedExternalSpecifications: [],
+      reusedProjects: [...(pkg.reusedProjects ?? [])],
     };
-    this.entities[packageId] = entity;
+    this.entities[pkg.id] = entity;
     return entity;
   }
 

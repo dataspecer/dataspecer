@@ -100,6 +100,12 @@ export interface SpecificationHierarchyEntity extends BaseModelHierarchyEntity {
    */
   usedExternalSpecifications: ModelIdentifier[];
 
+  /**
+   * Direct child specifications explicitly listed in the package's reusedProjects.
+   * These also appear in usedExternalSpecifications as ordinary dependencies.
+   */
+  reusedProjects: ModelIdentifier[];
+
   // todo: list of structure models as a future work
 }
 
