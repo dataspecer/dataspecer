@@ -178,8 +178,9 @@ export class ResourceModel {
       types: [row.representationType],
       userMetadata,
       metadata: {
-        creationDate: parseDatabaseTimestamp(row.createdAt),
-        modificationDate: parseDatabaseTimestamp(row.modifiedAt),
+        // Legacy imports store zero for each unknown timestamp.
+        creationDate: row.createdAt === 0 ? undefined : parseDatabaseTimestamp(row.createdAt),
+        modificationDate: row.modifiedAt === 0 ? undefined : parseDatabaseTimestamp(row.modifiedAt),
       },
       dataStores,
     };

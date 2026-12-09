@@ -2,7 +2,7 @@ import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { DOCUMENTATION_CONFIGURATION_KEY } from "@dataspecer/documentation/configuration";
+import { DOCUMENTATION_CONFIGURATION_KEY } from "@dataspecer/documentation";
 import { createTemplateConfigurationConverter } from "./convert-template-configuration.ts";
 import { replaceLegacyDatatypeIris } from "./replace-legacy-datatype-iris.ts";
 import { LOCAL_SEMANTIC_MODEL, V1 } from "@dataspecer/core-v2/model/known-models";
@@ -18,7 +18,7 @@ import type { CoreResource, LanguageString } from "@dataspecer/core/core";
 import { PimAssociation, PimAssociationEnd, PimAttribute, PimClass, PimSchema } from "./pim.ts";
 import configuration from "../configuration.ts";
 import { createDatabase } from "../database/database.ts";
-import type { ResourceRow } from "../database/schema.ts";
+import { parseDatabaseTimestamp, type ResourceRow } from "../database/schema.ts";
 import { migrateDatabase } from "../migration-utils/migrate-database.ts";
 import { LocalStoreModel } from "../models/local-store-model.ts";
 import { PROJECT_MODEL_ID } from "../models/model-id.ts";
@@ -505,6 +505,13 @@ async function main(): Promise<void> {
         // Merge tags directly into resource metadata after the project exists.
         await resourceModel.updateResource(createProject.projectId, { tags: metadata.tags });
       }
+      // Child and tag writes touch the package, so restore its dates last.
+      await outputDatabase.updateTable("Resource")
+        .set({
+          createdAt: parseDatabaseTimestamp(project.createdAt).getTime(),
+          modifiedAt: parseDatabaseTimestamp(project.modifiedAt).getTime(),
+        })
+        .where("iri", "=", createProject.projectId).returning("id").executeTakeFirstOrThrow();
       report.push([
         createProject.label.cs ?? createProject.label.en ?? Object.values(createProject.label)[0] ?? project.iri,
         (metadata?.tags ?? []).join("; "),
