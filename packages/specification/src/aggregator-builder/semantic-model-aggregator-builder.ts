@@ -211,7 +211,7 @@ class SemanticModelAggregatorBuilder {
         roots.push(modelId);
       }
     }
-    return this.mergeIfNecessary([...new Set(roots)].map(modelId => this.buildModel(modelId)));
+    return this.buildDependencies(specification.id, [...new Set(roots)]);
   }
 
   private buildModel(modelId: ModelIdentifier): SemanticModelAggregatorEditor {
@@ -231,7 +231,7 @@ class SemanticModelAggregatorBuilder {
     if (isSpecificationHierarchyEntity(entity)) {
       aggregator = this.buildSpecification(entity);
     } else if (isApplicationProfileHierarchyEntity(entity)) {
-      const profiles = this.mergeIfNecessary(entity.profiles.map((id) => this.buildModel(id)));
+      const profiles = this.buildDependencies(entity.specificationId, entity.profiles);
       aggregator = this.buildApplicationProfile(modelId, profiles);
     } else if (isVocabularyHierarchyEntity(entity)) {
       aggregator = this.buildVocabulary(modelId);
@@ -293,13 +293,19 @@ class SemanticModelAggregatorBuilder {
     return new VocabularyAggregator(model);
   }
 
-  /**
-   * Merge multiple aggregators into one, or return single if only one provided
-   */
-  private mergeIfNecessary(aggregators: SemanticModelAggregatorEditor[]): SemanticModelAggregatorEditor {
-    if (aggregators.length === 1) {
-      return aggregators[0]!;
+  private buildDependencies(specificationId: ModelIdentifier, modelIds: ModelIdentifier[]): SemanticModelAggregatorEditor {
+    const specification = this.hierarchy[specificationId];
+    /**
+     * Special case until the hierarchy specifies which dependencies may offer entities for selection.
+     * Reused projects supply data structures. Their models still resolve manually
+     * created local profiles, but the editor skips this route when offering new profiles.
+     */
+    const excludedFromSelection = new Set(isSpecificationHierarchyEntity(specification) ? specification.reusedProjects : []);
+    const models = modelIds.map(id => this.buildModel(id));
+    const selectionSources = models.filter((_, index) => !excludedFromSelection.has(modelIds[index]!));
+    if (models.length === 1 && selectionSources.length === 1) {
+      return models[0]!;
     }
-    return new MergeAggregator(aggregators);
+    return new MergeAggregator(models, selectionSources);
   }
 }

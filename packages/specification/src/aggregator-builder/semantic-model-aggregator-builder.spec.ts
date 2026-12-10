@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { PROJECT_MODEL_MODEL_ENTITY, type PackageEntity } from "@dataspecer/core/project-model";
-import { createSetEntityOperation, createUpdateEntityOperation } from "@dataspecer/core/operation";
+import { createSetEntityOperation, createUpdateEntityOperation, type OperationInModel } from "@dataspecer/core/operation";
 import { getDataSpecificationWithModels } from "../specification/adapter.ts";
 import { LOCAL_PACKAGE, LOCAL_SEMANTIC_MODEL, V1 } from "@dataspecer/core-v2/model/known-models";
+import { applyOperationsToSemanticModel } from "@dataspecer/core-v2/semantic-model";
+import { createDefaultSemanticModelProfileOperationFactory } from "@dataspecer/core-v2/semantic-model/profile/operations";
 import { SEMANTIC_MODEL_CLASS, type CachedSubgraph, type SemanticModelClass } from "@dataspecer/core-v2/semantic-model/concepts";
 import { SEMANTIC_MODEL_CLASS_PROFILE, type SemanticModelClassProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
 import type { Entity, EntityChange, EntityRecord } from "@dataspecer/core/entity-model";
@@ -27,7 +29,7 @@ function profile(id: string, profiles: string[], specificationId = "project"): A
 function specification(id: string, vocabularies: string[], applicationProfile: string | null = null, usedExternalSpecifications: string[] = []): SpecificationHierarchyEntity {
   return {
     id, type: ["specification"], modelType: LOCAL_PACKAGE, label: {}, projectId: "project",
-    specificationId: id, vocabularies, applicationProfile, usedExternalSpecifications,
+    specificationId: id, vocabularies, applicationProfile, usedExternalSpecifications, reusedProjects: [],
   };
 }
 
@@ -448,11 +450,34 @@ describe("aggregation from hierarchy entities", () => {
       project: specification("project", [], "profile"), profile: profile("profile", []),
     }, { profile: semanticModel("profile") }).getAggregatedEntities()).toEqual({});
   });
+
+  it.each([false, true])("offers entities through a reused project's vocabulary only when it is also attached directly: %s", async direct => {
+    const hierarchy: EntityRecord<ModelHierarchyEntity> = {
+      project: specification("project", direct ? ["shared"] : [], null, ["child"]),
+      child: { ...specification("child", [], null, ["reused"]), reusedProjects: ["reused"] },
+      reused: specification("reused", ["shared", "private"]),
+      shared: vocabulary("shared"), private: vocabulary("private"),
+    };
+    const models = { shared: { a: semanticClass("a") }, private: { b: semanticClass("b") } };
+    const editor = buildForEditing("project", hierarchy, models, undefined, vi.fn(), { forcePassThrough: true });
+    expect(Object.keys(editor.getAggregatedEntities()).sort()).toEqual(["a", "b"]);
+    for (const result of [
+      await editor.search(""),
+      await editor.getHierarchy("a"),
+      await editor.getHierarchyForLookup("a"),
+      await editor.getSurroundings("a"),
+    ]) {
+      expect(result?.map(entity => entity.id)).toEqual(direct ? ["a"] : []);
+    }
+
+    const reused = buildForEditing("reused", hierarchy, models, undefined, vi.fn());
+    expect((await reused.search("")).map(entity => entity.id)).toEqual(["a", "b"]);
+  });
 });
 
 
 describe("editor application profile permissions", () => {
-  it("keeps RDFS snapshots and vocabularies in reused packages read-only through search and direct dispatch", async () => {
+  it("offers a directly imported RDFS snapshot and resolves manual profiles of a hidden reused project", async () => {
     const project: PackageEntity = { id: "project", type: [PROJECT_MODEL_MODEL_ENTITY], modelType: LOCAL_PACKAGE,
       projectId: "project", subModels: ["profile", "snapshot", "reused"], reusedProjects: ["reused"], label: {}, description: {} };
     const reused: PackageEntity = { ...project, id: "reused", projectId: "reused", subModels: ["other"], reusedProjects: [] };
@@ -470,18 +495,42 @@ describe("editor application profile permissions", () => {
       snapshot: { ...semanticModel("snapshot", [semanticClass("snapshot-class")]), snapshot },
       other: semanticModel("other", [semanticClass("other-class")]),
     };
-    const dispatch = vi.fn();
-    const { store, semanticModelAggregator } = getDataSpecificationWithModels("project", models, undefined, dispatch, vi.fn());
+    const listeners: ((changes: Record<string, EntityChange[]>) => void)[] = [];
+    const dispatch = vi.fn((operations: OperationInModel[]) => {
+      for (const { modelId, operation } of operations) {
+        const { changes } = applyOperationsToSemanticModel(models[modelId]!, [operation]);
+        listeners.forEach(listener => listener({ [modelId]: changes }));
+      }
+    });
+    const { store, semanticModelAggregator } = getDataSpecificationWithModels("project", models, listener => {
+      listeners.push(listener);
+      return () => {};
+    }, dispatch, vi.fn());
     const results = await semanticModelAggregator.search("");
+    expect(results.map(result => result.id)).toEqual(["local", "snapshot-class"]);
+    const { action } = results.find(result => result.id === "snapshot-class")!;
+    if (action.type !== "create-profile") throw new Error("Expected a profile creation choice.");
+    expect(() => action.source.action.aggregator.execOperation(createUpdateEntityOperation("snapshot-class", {}))).toThrow("read only");
     for (const id of ["snapshot", "other"]) {
-      const sourceId = `${id}-class`;
-      const operation = createUpdateEntityOperation(sourceId, {});
-      const { action } = results.find(result => result.id === sourceId)!;
-      if (action.type !== "create-profile") throw new Error("Expected a profile creation choice.");
-      expect(() => action.source.action.aggregator.execOperation(operation)).toThrow("read only");
-      expect(() => store.applyOperation(id, operation)).toThrow("read only");
+      expect(() => store.applyOperation(id, createUpdateEntityOperation(`${id}-class`, {}))).toThrow("read only");
     }
     expect(dispatch).not.toHaveBeenCalled();
+
+    const operations = createDefaultSemanticModelProfileOperationFactory();
+    semanticModelAggregator.execOperation(operations.createClassProfile(classProfile("manual", "other-class")));
+    expect(store.readResource("manual")).toMatchObject({ name: { en: "other-class" } });
+    const previous = models.other!["other-class"]!;
+    const next = { ...previous, name: { en: "Renamed" } };
+    listeners.forEach(listener => listener({ other: [{ previous, next }] }));
+    const matches = await semanticModelAggregator.search("Renamed");
+    expect(matches.map(result => result.id)).toEqual(["manual"]);
+    expect(semanticModelAggregator.selectSearchResult(matches[0]!)).toMatchObject({ id: "manual", name: next.name });
+    expect((await semanticModelAggregator.getHierarchyForLookup("manual"))?.map(entity => entity.id)).toEqual(["manual"]);
+
+    semanticModelAggregator.execOperation(operations.createRelationshipProfile({
+      id: "connection", ends: [{ concept: "manual" }, { concept: "local", iri: "connection" }],
+    }));
+    expect((await semanticModelAggregator.getSurroundings("manual")).map(entity => entity.id).sort()).toEqual(["connection", "local", "manual"]);
   });
 
   it.each([

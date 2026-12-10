@@ -163,7 +163,7 @@ export async function generateSpecification(packageId: string, context: Generate
     ...options.configurationOverrides ?? [],
   ]);
 
-  const { cleanupSemanticModelForStructures } = resolveDataSpecificationConfig(configurationChain);
+  const { cleanupSemanticModelForStructures, publicBaseUrl } = resolveDataSpecificationConfig(configurationChain);
   const allModels = { ...context.models };
   const projectModel = (allModels[PROJECT_MODEL_ID] ?? {}) as Record<string, ProjectModelEntity>;
 
@@ -179,10 +179,10 @@ export async function generateSpecification(packageId: string, context: Generate
   const prefixMap = {} as Record<string, string>;
 
   // Find all models recursively and store them with their metadata
-  const modelDescriptions = [] as ModelDescription[];
+  const modelDescriptions: (ModelDescription & { id: string })[] = [];
   const primaryStructureModels = [] as StructureModelDescription[];
   const specificationUrls = { ...context.specificationUrls };
-  const semanticModelOwningPackage = new Map<string, string>();
+  const semanticModelSpecifications = new Map<string, { packageId: string; iri: string; title: LanguageString }>();
   // Maps each controlled vocabulary model to the package that is its direct parent
   // In case of nested packages we want to serialize the CVs scoped to the directly owning package
   // Mapping allows matching references to the CVs across borders of nested packages
@@ -208,13 +208,15 @@ export async function generateSpecification(packageId: string, context: Generate
       documentationUrl: (pckgEntity as any).documentBaseUrl,
       ...context.specificationUrlOverrides?.[packageIri],
     });
+    const publicationUrls = resolveSpecificationUrls({ publicBaseUrl: configuration.publicBaseUrl });
     const semanticModels = children.filter((r) => r.modelType === LOCAL_SEMANTIC_MODEL);
     for (const semanticModel of semanticModels) {
       let modelEntities = allModels[semanticModel.id] ?? {};
       const mainEntity = modelEntities[semanticModel.id] as MainSemanticModelEntity | undefined;
       const isSourced = !!mainEntity?.source;
       const isPrimary = isRoot && !isSourced;
-      if (cleanupSemanticModelForStructures && isPrimary && isModelProfile(modelEntities)) {
+      const isProfile = isModelProfile(modelEntities);
+      if (cleanupSemanticModelForStructures && isPrimary && isProfile) {
         const structures = Object.fromEntries(children
           .filter(model => model.modelType === V1.PSM)
           .map(model => [model.id, allModels[model.id] ?? {}]));
@@ -222,10 +224,14 @@ export async function generateSpecification(packageId: string, context: Generate
         // All artifact generators see the same cleaned primary profile; other models stay intact.
         allModels[semanticModel.id] = modelEntities;
       }
-      if (!isSourced) {
-        semanticModelOwningPackage.set(semanticModel.id, packageIri);
-      }
       const baseIri = mainEntity && isMainSemanticModelEntity(mainEntity) ? mainEntity.baseIri ?? null : null;
+      if (!isSourced) {
+        semanticModelSpecifications.set(semanticModel.id, {
+          packageId: packageIri,
+          iri: baseIri || publicationUrls.artifactUrl(isProfile ? "profile" : "vocabulary"),
+          title: pckgEntity.label ?? semanticModel.label ?? {},
+        });
+      }
       const entities = Object.fromEntries(Object.entries(modelEntities).filter(([id]) => id !== semanticModel.id));
 
       const modelName = semanticModel.label?.en ?? semanticModel.label?.cs;
@@ -356,19 +362,10 @@ export async function generateSpecification(packageId: string, context: Generate
   }
 
   const urls = specificationUrls[packageId]!;
-  const { baseUrl } = urls;
-
-  const mainModelBaseIri = modelDescriptions.find((m) => m.isPrimary)?.baseIri ?? "";
-  let baseIri = mainModelBaseIri;
-  if (baseIri.endsWith("#")) {
-    baseIri = baseIri.substring(0, baseIri.length - 1);
-  }
-  if (!baseIri.endsWith("/")) {
-    baseIri += "/";
-  }
-  if (baseIri.length === 0) {
-    baseIri = baseUrl;
-  }
+  const mainModelBaseIri = modelDescriptions.find((m) => m.isPrimary)?.baseIri?.replace(/#$/, "");
+  const baseIri = mainModelBaseIri
+    ? mainModelBaseIri.replace(/\/?$/, "/")
+    : resolveSpecificationUrls({ publicBaseUrl }).baseUrl;
 
   // Each controlled vocabulary is referenced by the IRI of the catalog owned
   // by its own package - not necessarily this specification's own catalog,
@@ -403,17 +400,17 @@ export async function generateSpecification(packageId: string, context: Generate
       }
     }
     if (entity.modelType === LOCAL_PACKAGE) {
-      // We need to obtain IRI of the application profile/vocabulary which is the base IRI of the semantic model.
-
-      const importedPackageChildren = getSubModelEntities(projectModel, entity.id);
-      const semanticModel = importedPackageChildren.find((m) => m.modelType === LOCAL_SEMANTIC_MODEL && !getModelBlobData(allModels, m.id)?.source); // We need to find model that is made by the user, not imported.
-      if (semanticModel) {
-        const data = getModelBlobData(allModels, semanticModel.id) as any;
-        const baseIri = data?.baseIri ?? "";
+      const targetUrls = specificationUrls[entity.id]!;
+      const url = "importedFromUrl" in entity && typeof entity.importedFromUrl === "string"
+        ? entity.importedFromUrl
+        : targetUrls.documentationUrl(`${langPlaceholder}/index.html`);
+      for (const child of getSubModelEntities(projectModel, entity.id)) {
+        const specification = semanticModelSpecifications.get(child.id);
+        if (!specification) continue;
         usedVocabularies.push({
-          iri: baseIri,
-          url: (entity as any).importedFromUrl,
-          title: {},
+          iri: specification.iri,
+          title: specification.title,
+          url,
         });
       }
     }
@@ -455,9 +452,8 @@ export async function generateSpecification(packageId: string, context: Generate
 
   // For each model we need to decide whether it is a standalone vocabulary of application profile
   for (const model of modelDescriptions.filter((m) => m.isPrimary)) {
-    const isProfile = isModelProfile(model.id ? context.models[model.id] ?? {} : model.entities);
-    // Resource ID of the Model
-    const modelIri = model.baseIri ?? (baseIri + isModelVocabulary(model.entities) ? "vocabulary" : "profile");
+    const isProfile = isModelProfile(context.models[model.id] ?? {});
+    const { iri: modelIri, title } = semanticModelSpecifications.get(model.id)!;
     const fileName = isModelVocabulary(model.entities) ? "model.owl.ttl" : "dsv.ttl";
     // This is the physical location of the model
     const modelUrl = urls.artifactUrl(fileName);
@@ -481,7 +477,7 @@ export async function generateSpecification(packageId: string, context: Generate
 
         iri: modelIri,
 
-        title: rootPackageEntity.label ?? model.title ?? {},
+        title,
         description: modelDescription ?? {},
 
         // token: undefined,
@@ -522,7 +518,7 @@ export async function generateSpecification(packageId: string, context: Generate
       const dsvEntry = {
         iri: modelIri,
         types: [DSV_APPLICATION_PROFILE_TYPE],
-        title: rootPackageEntity.label ?? model.title ?? {},
+        title,
         description: modelDescription ?? {},
         //token: "xxx",
         isProfileOf: [...usedVocabularies],
@@ -777,6 +773,10 @@ export async function generateSpecification(packageId: string, context: Generate
     htmlDescriptor.url = documentationUrl;
     const localizedSpecifications = specifications.map((specification) => ({
       ...specification,
+      isProfileOf: specification.isProfileOf.map((profile) => ({
+        ...profile,
+        url: replaceLang(profile.url, lang),
+      })),
       resources: specification.resources.map((resource) => ({
         ...resource,
         url: replaceLang(resource.url, lang),
@@ -810,7 +810,7 @@ export async function generateSpecification(packageId: string, context: Generate
     }
 
     const localizedModels = modelDescriptions.map((model) => {
-      const owner = model.id ? semanticModelOwningPackage.get(model.id) : undefined;
+      const owner = semanticModelSpecifications.get(model.id)?.packageId;
       const targetUrls = owner ? specificationUrls[owner] : undefined;
       return targetUrls ? {
         ...model,

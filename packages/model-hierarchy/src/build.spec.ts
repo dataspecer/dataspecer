@@ -32,7 +32,10 @@ function modelRecords(entities: ProjectModelEntity[], profiles: string[] = [], s
 describe("buildModelHierarchy", () => {
   it("records local definitions and direct specification dependencies", () => {
     const models = modelRecords([
-      packageEntity("root", ["local", "other-local", "profile", "rdfs", "vocabulary-package", "profile-package", "structure"]),
+      {
+        ...packageEntity("root", ["local", "other-local", "profile", "rdfs", "vocabulary-package", "profile-package", "structure"]),
+        reusedProjects: ["profile-package"],
+      },
       vocabulary("local"), vocabulary("other-local"), vocabulary("profile"), vocabulary("rdfs"),
       vocabulary("structure", "structure"),
       packageEntity("vocabulary-package", ["nested-local", "nested-import"]),
@@ -43,9 +46,10 @@ describe("buildModelHierarchy", () => {
     const before = structuredClone(models);
     const hierarchy = buildModelHierarchy("root", models);
     expect(hierarchy.root).toMatchObject({ type: ["specification"], vocabularies: ["local", "other-local"], applicationProfile: "profile", usedExternalSpecifications: ["rdfs", "vocabulary-package", "profile-package"] });
+    expect(hierarchy.root).toMatchObject({ reusedProjects: ["profile-package"] });
     expect(hierarchy.local).toMatchObject({ specificationId: "root", label: { en: "local" } });
     expect(hierarchy.profile).toMatchObject({ profiles: ["local", "other-local", "rdfs", "vocabulary-package", "profile-package"] });
-    expect(hierarchy["vocabulary-package"]).toMatchObject({ vocabularies: ["nested-local"], applicationProfile: null, usedExternalSpecifications: ["nested-import"] });
+    expect(hierarchy["vocabulary-package"]).toMatchObject({ vocabularies: ["nested-local"], applicationProfile: null, usedExternalSpecifications: ["nested-import"], reusedProjects: [] });
     expect(hierarchy["profile-package"]).toMatchObject({ vocabularies: ["profile-source"], applicationProfile: "nested-profile", projectId: "reused" });
     expect(hierarchy["nested-profile"]).toMatchObject({ profiles: ["profile-source"], specificationId: "profile-package", projectId: "reused" });
     expect(Object.values(hierarchy).every(entity => !("imports" in entity))).toBe(true);
@@ -55,14 +59,15 @@ describe("buildModelHierarchy", () => {
   });
 
   it("includes legacy and imported models without exporting them as local definitions", () => {
+    const { reusedProjects, ...legacyPackage } = packageEntity("root", ["local", "rdfs", "query"]);
     const models = modelRecords([
-      packageEntity("root", ["local", "rdfs", "query"]), vocabulary("local"),
+      legacyPackage, vocabulary("local"),
       vocabulary("rdfs"), vocabulary("query", QUERYABLE_MODEL),
     ], [], ["rdfs"]);
     const hierarchy = buildModelHierarchy("root", models);
     expect(Object.keys(hierarchy)).toHaveLength(4);
     expect(hierarchy.root).toMatchObject({ vocabularies: ["local"], applicationProfile: null });
-    expect(hierarchy.root).toMatchObject({ usedExternalSpecifications: ["rdfs", "query"] });
+    expect(hierarchy.root).toMatchObject({ usedExternalSpecifications: ["rdfs", "query"], reusedProjects: [] });
   });
 
   it("preserves shared dependencies and supports cyclic packages", () => {

@@ -73,6 +73,27 @@ Now that you have all inputs for validating in ShEx, open the online ShEx valida
 
 After going through the validation report, the data validation process with the ShEx validator and the generated ShEx artifact from Dataspecer is complete.
 
+## Values of attributes in SHACL
+
+Attributes with a primitive type get `sh:datatype` of the matching XSD type. A value that is an IRI (the URL type, or `xsd:anyURI`) is not a literal, so it gets `sh:nodeKind sh:IRI` instead, and its regular expression, if there is one, becomes `sh:pattern`.
+
+## Controlled vocabularies in SHACL
+
+A class can have controlled vocabularies assigned, with a qualifier of the expected usage (*must*, *at least one*, *recommended* or *may*). How the assignments get to the structure model and become rules is described in [generators](../generators/README.md#controlled-vocabularies). The SHACL generator checks the IRIs of the values of a property, either through the class the values are instances of, or through the IRI type for a class without properties. The ShEx generator does not use controlled vocabularies.
+
+- **Every value must match** (*must*, and *recommended* when the specification restricts to the recommended controlled vocabulary). The property shape has `sh:pattern` with the pattern of the vocabulary's IRIs.
+- **At least one value must match** (*at least one*, and *recommended* when the specification requires a recommended value). The property shape has `sh:qualifiedValueShape` with the pattern and `sh:qualifiedMinCount 1`.
+- **Severity.** Every rule is a property shape of its own with the path of the property, because a severity belongs to the whole shape. *Must* is a violation, the other qualifiers are warnings.
+- **Concept scheme.** For a vocabulary that conforms to SKOS the value can also be required to be in its concept scheme, as a `sh:hasValue` check of `skos:inScheme`. It is off by default and is switched by the `controlledVocabularyScheme` option of the SHACL configuration ([configuration.ts](src/configuration.ts)).
+
+```
+<…personShape> sh:property <…keywordShapeControlledVocabulary1>.
+<…keywordShapeControlledVocabulary1> a sh:PropertyShape;
+    sh:path <https://example.com/keyword>;
+    sh:severity sh:Violation;
+    sh:pattern "^https://example\\.com/keywords/[a-z]+$".
+```
+
 ## Data nodes targeting with SHACL and ShEx
 
 To validate data, SHACL and ShEx need to set a node, which is going to be validated against a specific structure in data. 

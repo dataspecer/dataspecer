@@ -559,7 +559,13 @@ export class ApplicationProfileAggregator implements SemanticModelAggregatorEdit
             continue;
           }
           const hierarchy = await this.source.getHierarchyForLookup(id);
-          if (!hierarchy) {
+          /**
+           * VocabularyAggregator returns all its entities for a hierarchy request,
+           * even when another vocabulary owns the requested class. Check for the
+           * profiled class itself before adding these entities and the generalization
+           * connecting the local profile to that class.
+           */
+          if (!hierarchy?.some(entity => entity.id === id)) {
             continue;
           }
           hierarchy.map((entity) => (fullCompleteHierarchy[entity.id] = entity));

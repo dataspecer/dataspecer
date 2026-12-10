@@ -7,6 +7,7 @@ Load the project model and its semantic models, then pass them to `buildModelHie
 - `applicationProfile`: its application profile ID, or `null`.
 - `vocabularies`: its locally defined vocabulary IDs.
 - `usedExternalSpecifications`: direct child specification IDs and directly imported external vocabulary IDs.
+- `reusedProjects`: the child specifications explicitly reused by this package.
 
 An application profile's `profiles` contains its specification's local vocabularies followed by its external dependencies. Child specifications remain specification references; their dependencies are not expanded. Vocabulary entities have no dependency list.
 

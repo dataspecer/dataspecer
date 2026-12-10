@@ -13,8 +13,6 @@ import { TupleSet } from "./utils/tuple-set.ts";
  *  model is external and which is not.
  */
 export class MergeAggregator implements SemanticModelAggregatorEditor {
-  private readonly models: SemanticModelAggregatorEditor[];
-
   /**
    * Aggregated entities by this model - the final result.
    */
@@ -26,9 +24,15 @@ export class MergeAggregator implements SemanticModelAggregatorEditor {
 
   private readonly semanticEntityIdMerger: SemanticEntityIdMerger = new StrongerWinsSemanticEntityIdMerger();
 
-  constructor(models: SemanticModelAggregatorEditor[]) {
-    this.models = models;
-
+  /**
+   * All models contribute entities and live updates to the merged view.
+   * Search, class hierarchy, and surroundings query only the selection sources.
+   * By default every model is a selection source.
+   */
+  constructor(
+    private readonly models: SemanticModelAggregatorEditor[],
+    private readonly selectionSources: SemanticModelAggregatorEditor[] = models,
+  ) {
     this.models.forEach((model) => {
       this.entitiesInModels.set(model, {});
       this.update(model, model.getAggregatedEntities(), []);
@@ -110,7 +114,7 @@ export class MergeAggregator implements SemanticModelAggregatorEditor {
   }
 
   async search(searchQuery: string): Promise<SemanticModelSearchResult[]> {
-    return (await Promise.all(this.models.map(model => model.search(searchQuery)))).flat();
+    return (await Promise.all(this.selectionSources.map(model => model.search(searchQuery)))).flat();
   }
 
   selectSearchResult(result: SemanticModelSearchResult): Entity {
@@ -129,7 +133,7 @@ export class MergeAggregator implements SemanticModelAggregatorEditor {
 
   async getHierarchy(localEntityId: string): Promise<ExternalSemanticEntity[] | null> {
     const finalResults = [];
-    for (const model of this.models) {
+    for (const model of this.selectionSources) {
       const result = await model.getHierarchy(localEntityId);
       if (result) {
         finalResults.push(
@@ -145,7 +149,7 @@ export class MergeAggregator implements SemanticModelAggregatorEditor {
 
   async getHierarchyForLookup(localEntityId: string): Promise<ExternalSemanticEntity[] | null> {
     const finalResults = [];
-    for (const model of this.models) {
+    for (const model of this.selectionSources) {
       const result = await model.getHierarchyForLookup(localEntityId);
       if (result) {
         finalResults.push(
@@ -161,7 +165,7 @@ export class MergeAggregator implements SemanticModelAggregatorEditor {
 
   async getSurroundings(localOrExternalEntityId: string): Promise<ExternalSemanticEntity[]> {
     const finalResults = [];
-    for (const model of this.models) {
+    for (const model of this.selectionSources) {
       const result = await model.getSurroundings(localOrExternalEntityId);
       if (result) {
         finalResults.push(
