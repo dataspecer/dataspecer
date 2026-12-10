@@ -3,6 +3,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DOCUMENTATION_CONFIGURATION_KEY } from "@dataspecer/documentation";
+import type { AllConfiguration } from "@dataspecer/specification";
+import { DATA_STRUCTURE_SPECIFICATION_ONLY } from "@dataspecer/specification/predefined-configurations";
 import { createTemplateConfigurationConverter } from "./convert-template-configuration.ts";
 import { replaceLegacyDatatypeIris } from "./replace-legacy-datatype-iris.ts";
 import { LOCAL_SEMANTIC_MODEL, V1 } from "@dataspecer/core-v2/model/known-models";
@@ -10,6 +12,7 @@ import { applyOperationsToSemanticModel } from "@dataspecer/core-v2/semantic-mod
 import { changesToSemanticModelOperations } from "@dataspecer/core-v2/semantic-model/operations";
 import { SemanticProfileModelOperations, isSemanticModelClassProfile, isSemanticModelRelationshipProfile } from "@dataspecer/profile-model";
 import { v4 as uuidv4 } from "uuid";
+import { configurationImports } from "@dataspecer/core/configuration";
 import { DataPsmClassReference, DataPsmSchema } from "@dataspecer/core/data-psm/model";
 import type { EntityRecord } from "@dataspecer/core/entity-model";
 import { createSetEntityOperation, createUpdateEntityOperation, generateOperationId, type OperationInModel } from "@dataspecer/core/operation";
@@ -370,16 +373,14 @@ async function main(): Promise<void> {
         operations.push({ modelId: PROJECT_MODEL_ID, operation: createConfiguration });
         operations.push(...diffModelEntitiesToOperations(createConfiguration.modelId, V1.GENERATOR_CONFIGURATION, {}, entities));
       }
+      const projectConfiguration: AllConfiguration = configurationImports([DATA_STRUCTURE_SPECIFICATION_ONLY]);
       if (Object.keys(documentationPartials).length > 0) {
-        operations.push({
-          modelId: createProject.projectId,
-          operation: createUpdateEntityOperation(createProject.projectId, {
-            configuration: {
-              [DOCUMENTATION_CONFIGURATION_KEY]: { partials: documentationPartials },
-            },
-          }),
-        });
+        projectConfiguration[DOCUMENTATION_CONFIGURATION_KEY] = { partials: documentationPartials };
       }
+      operations.push({
+        modelId: createProject.projectId,
+        operation: createUpdateEntityOperation(createProject.projectId, { configuration: projectConfiguration }),
+      });
 
       const createSemanticModel = createCreateModelOperation(createProject.projectId, LOCAL_SEMANTIC_MODEL);
       operations.push({ modelId: PROJECT_MODEL_ID, operation: createSemanticModel });
