@@ -13,6 +13,7 @@
     "./aggregator-builder": "./lib/aggregator-builder/index.js",
     "./documentation": "./lib/documentation/index.js",
     "./hierarchical-semantic-aggregator": "./lib/hierarchical-semantic-aggregator/index.js",
+    "./predefined-configurations": "./lib/predefined-configurations/index.js",
     "./specification": "./lib/specification/index.js",
     "./v1": "./lib/v1/index.js"
   },

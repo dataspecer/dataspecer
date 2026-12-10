@@ -1,12 +1,14 @@
 import { LOCAL_SEMANTIC_MODEL, V1 } from "@dataspecer/core-v2/model/known-models";
 import { SEMANTIC_MODEL_APPLICATION_PROFILE_SUBTYPE } from "@dataspecer/core-v2/semantic-model/profile/concepts";
 import { BackendPackageService } from "@dataspecer/core-v2/project";
+import { configurationImports } from "@dataspecer/core/configuration";
 import type { LanguageString } from "@dataspecer/core/core/core-resource";
 import type { HttpFetch } from "@dataspecer/core/io/fetch/fetch-api";
 import { generateEntityId, type Entity } from "@dataspecer/core/entity-model";
 import { createSetEntityOperation, createUpdateEntityOperation, generateOperationId, type OperationInModel } from "@dataspecer/core/operation";
 import { createCreateModelOperation, createCreateProjectOperation } from "@dataspecer/core/project-model";
 import type { CachedSubgraph } from "@dataspecer/core-v2/semantic-model/concepts";
+import { DATA_STRUCTURE_SPECIFICATION_ONLY } from "@dataspecer/specification/predefined-configurations";
 
 /**
  * Model id the backend uses to address operations that change the project
@@ -56,6 +58,12 @@ export class StructureEditorBackendService extends BackendPackageService {
 
     const operations: OperationInModel[] = [
       { modelId: PROJECT_MODEL_ID, operation: createProject },
+      {
+        modelId: projectId,
+        operation: createUpdateEntityOperation(projectId, {
+          configuration: configurationImports([DATA_STRUCTURE_SPECIFICATION_ONLY]),
+        }),
+      },
       { modelId: PROJECT_MODEL_ID, operation: createPim },
       { modelId: PROJECT_MODEL_ID, operation: createConfiguration },
       {
