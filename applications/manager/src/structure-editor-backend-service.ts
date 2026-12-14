@@ -1,13 +1,13 @@
 import { LOCAL_SEMANTIC_MODEL, V1 } from "@dataspecer/core-v2/model/known-models";
 import { SEMANTIC_MODEL_APPLICATION_PROFILE_SUBTYPE } from "@dataspecer/core-v2/semantic-model/profile/concepts";
 import { BackendPackageService } from "@dataspecer/core-v2/project";
-import { configurationImports } from "@dataspecer/core/configuration";
 import type { LanguageString } from "@dataspecer/core/core/core-resource";
 import type { HttpFetch } from "@dataspecer/core/io/fetch/fetch-api";
 import { generateEntityId, type Entity } from "@dataspecer/core/entity-model";
 import { createSetEntityOperation, createUpdateEntityOperation, generateOperationId, type OperationInModel } from "@dataspecer/core/operation";
 import { createCreateModelOperation, createCreateProjectOperation } from "@dataspecer/core/project-model";
 import type { CachedSubgraph } from "@dataspecer/core-v2/semantic-model/concepts";
+import type { AllConfiguration } from "@dataspecer/specification";
 import { DATA_STRUCTURE_SPECIFICATION_ONLY } from "@dataspecer/specification/predefined-configurations";
 
 /**
@@ -32,16 +32,16 @@ export class StructureEditorBackendService extends BackendPackageService {
     this.packageRoot = packageRoot;
   }
 
-  public async readDefaultConfiguration(): Promise<object> {
-    const data = await this.httpFetch(this.backendUrl + "/default-configuration");
-    return (await data.json()) as object;
-  }
-
   /**
    * Creates new package with empty semantic model as PIM.
    * @returns Data specification ID
    */
-  public async createDataSpecification(set: { tags?: string[]; label?: LanguageString; includeSgov?: boolean } = {}): Promise<string> {
+  public async createDataSpecification(set: {
+    tags?: string[];
+    label?: LanguageString;
+    includeSgov?: boolean;
+    configuration?: AllConfiguration;
+  } = {}): Promise<string> {
     // The project, its models and their content are created by a single
     // transaction - the first one of the project's own history.
     const projectId = generateEntityId();
@@ -56,12 +56,19 @@ export class StructureEditorBackendService extends BackendPackageService {
     const createConfiguration = createCreateModelOperation(projectId, V1.GENERATOR_CONFIGURATION);
     createConfiguration.label = { en: "Artifact configuration" };
 
+    const imports = set.configuration?.meta?.imports ?? [];
     const operations: OperationInModel[] = [
       { modelId: PROJECT_MODEL_ID, operation: createProject },
       {
         modelId: projectId,
         operation: createUpdateEntityOperation(projectId, {
-          configuration: configurationImports([DATA_STRUCTURE_SPECIFICATION_ONLY]),
+          configuration: {
+            ...set.configuration,
+            meta: {
+              ...set.configuration?.meta,
+              imports: imports.includes(DATA_STRUCTURE_SPECIFICATION_ONLY) ? imports : [DATA_STRUCTURE_SPECIFICATION_ONLY, ...imports],
+            },
+          },
         }),
       },
       { modelId: PROJECT_MODEL_ID, operation: createPim },

@@ -10,7 +10,7 @@ import { LocalStoreModel } from "./models/local-store-model.ts";
 import { ModelRepository } from "./models/model-repository.ts";
 import { ResourceModel } from "./models/resource-model.ts";
 import { TransactionModel } from "./models/transaction-model.ts";
-import { getDefaultConfiguration } from "./routes/configuration.ts";
+import { getConfiguration } from "./routes/configuration.ts";
 import { getLightweightOwlFromSimplified } from "./routes/experimental.ts";
 import { getSingleFile, getZip } from "./routes/generate.ts";
 import { exportPackageResource, importPackageResource } from "./routes/export-import-raw.ts";
@@ -127,7 +127,7 @@ application.post(apiBasename + "/resources/import-zip", multerUpload.single("fil
 
 // Configuration
 
-application.get(apiBasename + "/default-configuration", getDefaultConfiguration);
+application.get(apiBasename + "/configuration", getConfiguration);
 
 // Simplified semantic model
 
