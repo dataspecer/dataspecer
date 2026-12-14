@@ -24,11 +24,12 @@ from the source checkout containing the input database. Set
 was copied elsewhere. The source checkout is read only.
 
 Legacy `template-artifact` overrides are merged with the original defaults before
-generating per-template unified diffs. The AI receives those diffs, the original
-defaults, and the current documentation defaults, and returns replacement
-Handlebars partials. These are saved under the documentation configuration key
-in the migrated generator configuration, alongside json, csv, client and
-data-specification settings.
+generating per-template unified diffs. Every migrated specification imports the
+OFN gov.cz v1 and data structure specification presets in its configuration.
+The AI receives the diffs, the original defaults, and the documentation defaults
+resolved with both presets, including the OFN ReSpec script. Local Handlebars
+partial overrides are saved in the specification's configuration. The generator
+configuration stores the json, csv, client and data-specification settings.
 
 `services/backend/template-configuration-cache.json` stores the original value
 and validated answer under a SHA-256 key. Object key order does not affect cache

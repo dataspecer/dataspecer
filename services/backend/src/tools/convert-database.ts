@@ -3,8 +3,9 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DOCUMENTATION_CONFIGURATION_KEY } from "@dataspecer/documentation";
-import type { AllConfiguration } from "@dataspecer/specification";
-import { DATA_STRUCTURE_SPECIFICATION_ONLY } from "@dataspecer/specification/predefined-configurations";
+import { expandSpecificationConfiguration, type AllConfiguration } from "@dataspecer/specification";
+import { resolveSpecificationDocumentationConfig } from "@dataspecer/specification/documentation";
+import { DATA_STRUCTURE_SPECIFICATION_ONLY, OFN_GOV_CZ_SPECIFICATION } from "@dataspecer/specification/predefined-configurations";
 import { createTemplateConfigurationConverter } from "./convert-template-configuration.ts";
 import { replaceLegacyDatatypeIris } from "./replace-legacy-datatype-iris.ts";
 import { LOCAL_SEMANTIC_MODEL, V1 } from "@dataspecer/core-v2/model/known-models";
@@ -259,8 +260,10 @@ async function main(): Promise<void> {
   const legacyConfigurationPath = process.env.LEGACY_TEMPLATE_CONFIGURATION ??
     path.resolve(inputPath, "../../../packages/template-artifact/src/configuration.ts");
   const { DefaultTemplateArtifactConfiguration } = await import(pathToFileURL(legacyConfigurationPath).href);
+  const presetConfiguration = configurationImports([OFN_GOV_CZ_SPECIFICATION, DATA_STRUCTURE_SPECIFICATION_ONLY]);
   const convertTemplateConfiguration = await createTemplateConfigurationConverter({
     legacyDefaults: DefaultTemplateArtifactConfiguration,
+    targetDefaults: resolveSpecificationDocumentationConfig(expandSpecificationConfiguration([presetConfiguration])),
     cacheFile: process.env.TEMPLATE_CONFIGURATION_CACHE ??
       fileURLToPath(new URL("../../template-configuration-cache.json", import.meta.url)),
   });
@@ -373,7 +376,7 @@ async function main(): Promise<void> {
         operations.push({ modelId: PROJECT_MODEL_ID, operation: createConfiguration });
         operations.push(...diffModelEntitiesToOperations(createConfiguration.modelId, V1.GENERATOR_CONFIGURATION, {}, entities));
       }
-      const projectConfiguration: AllConfiguration = configurationImports([DATA_STRUCTURE_SPECIFICATION_ONLY]);
+      const projectConfiguration: AllConfiguration = { ...presetConfiguration };
       if (Object.keys(documentationPartials).length > 0) {
         projectConfiguration[DOCUMENTATION_CONFIGURATION_KEY] = { partials: documentationPartials };
       }
