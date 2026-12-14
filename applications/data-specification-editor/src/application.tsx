@@ -16,9 +16,13 @@ export const DefaultConfigurationContext = createContext<ConfigurationChain>([])
 const useDefaultConfiguration = () => {
   const [context, setContext] = useState<ConfigurationChain>([]);
   useEffect(() => {
-    fetch(import.meta.env.VITE_BACKEND + "/default-configuration")
-      .then((response) => response.json())
-      .then((configuration) => setContext([configuration]));
+    fetch(import.meta.env.VITE_BACKEND + "/configuration")
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Failed to load instance configuration: ${response.status}`);
+        const { defaultConfiguration } = await response.json();
+        setContext([defaultConfiguration]);
+      })
+      .catch(console.error);
   }, []);
   return context;
 };

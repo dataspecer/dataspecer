@@ -9,7 +9,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { Switch } from "@/components/ui/switch";
 import { BetterModalProps } from "@/lib/better-modal";
 import { packageService, requestLoadPackage } from "@/package";
-import { DefaultConfigurationContext } from "@/default-configuration";
+import { InstanceConfigurationContext } from "@/configuration";
 import { preventDefault, stopPropagation } from "@/utils/events";
 import { Trash, Undo2 } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -123,7 +123,7 @@ function getNewPartialsState(defaultPartials: Record<string, string>, current: R
 
 export const ModifyDocumentationTemplate = ({ isOpen, resolve, iri }: { iri: string } & BetterModalProps) => {
   const { t } = useTranslation();
-  const defaultConfiguration = useContext(DefaultConfigurationContext);
+  const defaultConfiguration = useContext(InstanceConfigurationContext)?.defaultConfiguration;
 
   useOnBeforeUnload(true);
   useOnKeyDown(e => {
@@ -154,7 +154,7 @@ export const ModifyDocumentationTemplate = ({ isOpen, resolve, iri }: { iri: str
   const [inlineDiff, setInlineDiff] = useLocalStorage("documentation-template-inline-diff", false);
 
   useEffect(() => {
-    if (defaultConfiguration === null) return;
+    if (defaultConfiguration === undefined) return;
     let active = true;
     setIsLoading(true);
     (async () => {

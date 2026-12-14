@@ -8,8 +8,8 @@ import { BetterModalProvider } from './lib/better-modal';
 import { ResourcesContext, useResourcesContext } from './package';
 import { useTranslation } from "react-i18next";
 import { Toaster } from "@/components/ui/sonner"
+import { InstanceConfigurationProvider } from './configuration';
 import { VersionInformation } from './components/version-information';
-import { DefaultConfigurationProvider } from './default-configuration';
 
 const version = import.meta.env.VITE_VERSION || null;
 
@@ -18,7 +18,7 @@ function App() {
   const {t} = useTranslation();
 
   return (
-    <DefaultConfigurationProvider>
+    <InstanceConfigurationProvider>
       <ResourcesContext.Provider value={resources}>
         <BetterModalProvider>
           <div className='relative flex min-h-screen flex-col bg-background'>
@@ -52,7 +52,7 @@ function App() {
         </BetterModalProvider>
         <Toaster />
       </ResourcesContext.Provider>
-    </DefaultConfigurationProvider>
+    </InstanceConfigurationProvider>
   )
 }
 

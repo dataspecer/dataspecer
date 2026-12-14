@@ -1,46 +1,6 @@
-// @ts-ignore
-import configuration from "../main.config.js";
-import type { AllConfiguration as GeneratorConfiguration } from "@dataspecer/specification";
-
-export interface Configuration {
-    /**
-     * Public URL of server only.
-     * @deprecated, use baseName. If baseName is set, then host is baseName + "/api"
-     */
-    host?: string;
-
-    /**
-     * Base name of the whole application, i.e. URL to the main page of Dataspecer.
-     * Deprecates host.
-     * Must not end with a slash.
-     */
-    baseName?: string;
-
-    /**
-     * Static files path.
-     * Works only with baseName.
-     */
-    staticFilesPath?: string;
-
-    // Local port to listen on
-    port: number;
-
-    // Max payload limit for stores PUSH operation
-    payloadSizeLimit: string;
-
-    // Root used for local models
-    localRootIri: string;
-    localRootMetadata: object;
-
-    // Generator configuraion
-    configuration: GeneratorConfiguration;
-
-    // Whether the server is running in Docker
-    inDocker: boolean;
-}
+import configuration, { type MainConfiguration } from "../main.config.js";
 
 const defaultConfiguration = {
-    configuration: {},
     payloadSizeLimit: "64mb",
     localRootIri: "http://dataspecer.com/packages/local-root",
     localRootMetadata: {
@@ -49,9 +9,9 @@ const defaultConfiguration = {
             en: "Specifications"
         },
     },
-} as Partial<Configuration>
+} satisfies MainConfiguration;
 
-const envConfiguration = {} as Partial<Configuration>;
+const envConfiguration: MainConfiguration = {};
 if (process.env.HOST) {
     envConfiguration.host = process.env.HOST;
 }
@@ -64,6 +24,12 @@ if (process.env.STATIC_FILES_PATH) {
 if (process.env.PORT) {
     envConfiguration.port = Number(process.env.PORT);
 }
-envConfiguration.inDocker = process.env.DOCKER === "1";
 
-export default ({...defaultConfiguration, ...configuration, ...envConfiguration} as Configuration);
+export default {
+    ...defaultConfiguration,
+    ...configuration,
+    ...envConfiguration,
+    configuration: configuration.configuration ?? {},
+    predefinedConfiguration: configuration.predefinedConfiguration ?? {},
+    inDocker: process.env.DOCKER === "1",
+};

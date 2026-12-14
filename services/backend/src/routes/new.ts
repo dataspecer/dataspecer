@@ -52,6 +52,7 @@ export const newApplicationProfile = asyncHandler(async (request: Request, respo
 
     label: z.string().optional(),
     description: z.string().optional(),
+    configuration: z.record(z.string(), z.unknown()).optional(),
 
     baseIri: z.url().min(1),
   }).refine((body) => body.specifications.length > 0 || body.ofnVocabularies.length > 0, {
@@ -83,7 +84,11 @@ export const newApplicationProfile = asyncHandler(async (request: Request, respo
       query.parentIri === configuration.localRootIri ? createCreateProjectOperation(packageIri) : createCreateModelOperation(query.parentIri, LOCAL_PACKAGE, packageIri);
     createPackage.label = body.label ? { en: body.label } : {};
     createPackage.description = body.description ? { en: body.description } : {};
-    await modelRepository.applyTransactions(projectIri, [{ id: uuidv4(), operations: [{ modelId: PROJECT_MODEL_ID, operation: createPackage }] }]);
+    const createOperations: OperationInModel[] = [{ modelId: PROJECT_MODEL_ID, operation: createPackage }];
+    if (body.configuration !== undefined) {
+      createOperations.push({ modelId: packageIri, operation: createUpdateEntityOperation(packageIri, { configuration: body.configuration }) });
+    }
+    await modelRepository.applyTransactions(projectIri, [{ id: uuidv4(), operations: createOperations }]);
 
     // Import resources from all specification URLs
     const importResults = [];

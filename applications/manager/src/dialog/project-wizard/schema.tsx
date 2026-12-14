@@ -1,5 +1,5 @@
-import { Modal, ModalBody, ModalContent, ModalHeader, ModalTitle } from "@/components/modal";
-import { LoadingButton } from "@/components/ui/button";
+import { Modal } from "@/components/modal";
+import { InstanceConfigurationContext } from "@/configuration";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -7,13 +7,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { getSchemaLink } from "@/known-models";
 import { BetterModalProps } from "@/lib/better-modal";
 import { getSpecificationService } from "@/package";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { TagField, parseTags } from "@/components/tag-field";
 import { OfnVocabularies } from "./ofn-vocabularies";
+import { ProjectWizardForm } from "./project-wizard-form";
 
 export const Schema = ({ isOpen, resolve, iri, defaultTag }: { iri: string; defaultTag?: string } & BetterModalProps<boolean>) => {
   const { t, i18n } = useTranslation();
+  const instanceConfiguration = useContext(InstanceConfigurationContext);
   const [loading, setLoading] = useState(false);
   const [tags, setTags] = useState(defaultTag ?? "");
   const [preset, setPreset] = useState("sgov");
@@ -23,7 +25,7 @@ export const Schema = ({ isOpen, resolve, iri, defaultTag }: { iri: string; defa
   const formSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    if (loading || (preset === "ofn" && selection.length === 0)) return;
+    if (loading || instanceConfiguration === null || (preset === "ofn" && selection.length === 0)) return;
     setLoading(true);
     setError("");
 
@@ -35,6 +37,7 @@ export const Schema = ({ isOpen, resolve, iri, defaultTag }: { iri: string; defa
       const dataSpecificationId = await getSpecificationService(iri).createDataSpecification({
         ...metadata,
         includeSgov: preset !== "ofn",
+        configuration: instanceConfiguration.predefinedConfiguration,
       });
       if (preset === "ofn") {
         try {
@@ -72,89 +75,83 @@ export const Schema = ({ isOpen, resolve, iri, defaultTag }: { iri: string; defa
 
   return (
     <Modal open={isOpen} onOpenChange={(value: boolean) => (value ? null : resolve(false))}>
-      <ModalContent
-        className={`max-h-[90vh] overflow-y-auto [--schema-form-width:calc(var(--container-lg)-3rem-2px)] ${preset === "ofn" ? "md:max-w-[min(64rem,calc(100%-2rem))]" : "sm:max-w-lg"}`}
+      <ProjectWizardForm
+        title={t("project-wizard:projects.schema.create-title")}
+        expanded={preset === "ofn"}
+        submitDisabled={preset === "ofn" && selection.length === 0}
+        loading={loading || instanceConfiguration === null}
+        onSubmit={formSubmit}
       >
-        <ModalHeader>
-          <ModalTitle>{t("project-wizard:projects.schema.create-title")}</ModalTitle>
-        </ModalHeader>
-        <ModalBody className="mt-auto flex flex-col gap-2 p-4">
-          <form className="grid gap-4" onSubmit={formSubmit}>
-            <fieldset
-              disabled={loading}
-              className={`grid min-w-0 gap-6 ${preset === "ofn" ? "md:grid-cols-[var(--schema-form-width)_minmax(0,1fr)]" : ""}`}
-            >
-              <div className="grid content-start gap-4 md:w-(--schema-form-width)">
-                <div className="grid gap-2">
-                  <Label htmlFor="name">
-                    {t("form.name.name")}
-                    <span className="text-red-500">*</span>
-                  </Label>
-                  <Input id="name" placeholder={t("form.name.instruction")} required />
-                </div>
-                <div className="grid gap-2">
-                  <Label htmlFor="description">{t("form.description.name")}</Label>
-                  <Textarea id="description" placeholder={t("form.description.instruction")} />
-                </div>
-                <TagField value={tags} onChange={setTags} />
-                <div className="grid gap-2">
-                  <Label id="schema-preset-label">{t("form.description.preset")}</Label>
-                  <RadioGroup
-                    aria-labelledby="schema-preset-label"
-                    disabled={loading}
-                    value={preset}
-                    onValueChange={(value) => {
-                      setPreset(value);
-                      setSelection([]);
-                      setError("");
-                    }}
+        <fieldset
+          disabled={loading}
+          className={`grid min-w-0 gap-6 ${preset === "ofn" ? "md:grid-cols-[var(--wizard-form-width)_minmax(0,1fr)]" : ""}`}
+        >
+          <div className="grid content-start gap-4 md:max-w-(--wizard-form-width)">
+            <div className="grid gap-2">
+              <Label htmlFor="name">
+                {t("form.name.name")}
+                <span className="text-red-500">*</span>
+              </Label>
+              <Input id="name" placeholder={t("form.name.instruction")} required />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="description">{t("form.description.name")}</Label>
+              <Textarea id="description" placeholder={t("form.description.instruction")} />
+            </div>
+            <TagField value={tags} onChange={setTags} />
+            <div className="grid gap-2">
+              <Label id="schema-preset-label">{t("form.description.preset")}</Label>
+              <RadioGroup
+                aria-labelledby="schema-preset-label"
+                disabled={loading}
+                value={preset}
+                onValueChange={(value) => {
+                  setPreset(value);
+                  setSelection([]);
+                  setError("");
+                }}
+              >
+                <div>
+                  <RadioGroupItem value="sgov" id="sgov" className="peer sr-only" />
+                  <Label
+                    htmlFor="sgov"
+                    className="flex cursor-pointer items-start space-x-4 rounded-md p-3 transition-colors hover:bg-accent hover:text-accent-foreground border-2 border-muted bg-popover peer-data-[state=checked]:border-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring"
                   >
-                    <div>
-                      <RadioGroupItem value="sgov" id="sgov" className="peer sr-only" />
-                      <Label
-                        htmlFor="sgov"
-                        className="flex cursor-pointer items-start space-x-4 rounded-md p-3 transition-colors hover:bg-accent hover:text-accent-foreground border-2 border-muted bg-popover peer-data-[state=checked]:border-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring"
-                      >
-                        <img src="https://flagcdn.com/w40/cz.png" srcSet="https://flagcdn.com/w80/cz.png 2x" className="mt-px w-5 shrink-0 block" alt="" />
-                        <div className="space-y-1">
-                          <p className="text-sm font-medium leading-none">{t("project-wizard:projects.schema.sgov-title")}</p>
-                          <p className="text-sm text-muted-foreground">{t("project-wizard:projects.schema.sgov-description")}</p>
-                        </div>
-                      </Label>
+                    <img src="https://flagcdn.com/w40/cz.png" srcSet="https://flagcdn.com/w80/cz.png 2x" className="mt-px w-5 shrink-0 block" alt="" />
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium leading-none">{t("project-wizard:projects.schema.sgov-title")}</p>
+                      <p className="text-sm text-muted-foreground">{t("project-wizard:projects.schema.sgov-description")}</p>
                     </div>
-                    <div>
-                      <RadioGroupItem value="ofn" id="ofn" className="peer sr-only" />
-                      <Label
-                        htmlFor="ofn"
-                        className="flex cursor-pointer items-start space-x-4 rounded-md p-3 transition-colors hover:bg-accent hover:text-accent-foreground border-2 border-muted bg-popover peer-data-[state=checked]:border-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring"
-                      >
-                        <img src="https://flagcdn.com/w40/cz.png" srcSet="https://flagcdn.com/w80/cz.png 2x" className="mt-px w-5 shrink-0 block" alt="" />
-                        <div className="space-y-1">
-                          <p className="text-sm font-medium leading-none">{t("project-wizard:ofn.title")}</p>
-                          <p className="text-sm text-muted-foreground">{t("project-wizard:ofn.description")}</p>
-                        </div>
-                      </Label>
+                  </Label>
+                </div>
+                <div>
+                  <RadioGroupItem value="ofn" id="ofn" className="peer sr-only" />
+                  <Label
+                    htmlFor="ofn"
+                    className="flex cursor-pointer items-start space-x-4 rounded-md p-3 transition-colors hover:bg-accent hover:text-accent-foreground border-2 border-muted bg-popover peer-data-[state=checked]:border-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring"
+                  >
+                    <img src="https://flagcdn.com/w40/cz.png" srcSet="https://flagcdn.com/w80/cz.png 2x" className="mt-px w-5 shrink-0 block" alt="" />
+                    <div className="space-y-1">
+                      <p className="text-sm font-medium leading-none">{t("project-wizard:ofn.title")}</p>
+                      <p className="text-sm text-muted-foreground">{t("project-wizard:ofn.description")}</p>
                     </div>
-                  </RadioGroup>
+                  </Label>
                 </div>
-              </div>
-              {preset === "ofn" && (
-                <div className="min-w-0 border-t pt-6 md:border-t-0 md:border-l md:pt-0 md:pl-6">
-                  <OfnVocabularies selected={selection} onChange={setSelection} disabled={loading} />
-                </div>
-              )}
-            </fieldset>
-            {error && (
-              <p role="alert" className="text-red-600 md:max-w-(--schema-form-width)">
-                {error}
-              </p>
-            )}
-            <LoadingButton className="w-full md:max-w-(--schema-form-width)" type="submit" loading={loading} disabled={preset === "ofn" && selection.length === 0}>
-              {t("form.create-button.name")}
-            </LoadingButton>
-          </form>
-        </ModalBody>
-      </ModalContent>
+              </RadioGroup>
+            </div>
+          </div>
+          {preset === "ofn" && (
+            <div className="min-w-0 border-t pt-6 md:border-t-0 md:border-l md:pt-0 md:pl-6">
+              <OfnVocabularies selected={selection} onChange={setSelection} disabled={loading} />
+            </div>
+          )}
+        </fieldset>
+        {error && (
+          <p role="alert" className="text-red-600 md:max-w-(--wizard-form-width)">
+            {error}
+          </p>
+        )}
+      </ProjectWizardForm>
     </Modal>
   );
 };
