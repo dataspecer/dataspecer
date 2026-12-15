@@ -3,6 +3,7 @@ import { LanguageString } from "@dataspecer/core-v2/semantic-model/concepts";
 import { CoreResource } from "@dataspecer/core/core/core-resource";
 import type { SemanticModelMetadata } from "@dataspecer/core-v2/semantic-model";
 import { DataPsmSchema } from "@dataspecer/core/data-psm/model/data-psm-schema";
+import { remapIds } from "@dataspecer/core/model/clone";
 import { parseDatabaseTimestamp, type Database, type ResourceRow } from "../database/schema.ts";
 import { v4 as uuidv4 } from "uuid";
 import type { StoreModel } from "./store-model.ts";
@@ -105,6 +106,32 @@ export class ResourceModel {
       return null;
     }
     return await this.rowToResource(row);
+  }
+
+  async getParentIri(iri: string): Promise<string | null> {
+    const parent = await this.database.selectFrom("Resource as child")
+      .innerJoin("Resource as parent", "parent.id", "child.parentResourceId")
+      .select("parent.iri").where("child.iri", "=", iri).executeTakeFirst();
+    return parent?.iri ?? null;
+  }
+
+  /**
+   * Restore the original metadata after writing a copy. The project model
+   * supplies defaults for absent fields, and ordinary writes propagate the
+   * current time to every ancestor of the destination.
+   */
+  async copyResourceMetadata(sourceIri: string, destinationIri: string, mapping: ReadonlyMap<string, string>, label?: LanguageString): Promise<void> {
+    const source = await this.requireResource(sourceIri);
+    const userMetadata = remapIds(mapping, JSON.parse(source.userMetadata)) as BaseResource["userMetadata"];
+    if (label !== undefined) {
+      userMetadata.label = label;
+    }
+    await this.database.updateTable("Resource").set({
+      userMetadata: JSON.stringify(userMetadata),
+      createdAt: parseDatabaseTimestamp(source.createdAt).getTime(),
+      modifiedAt: parseDatabaseTimestamp(source.modifiedAt).getTime(),
+      subtreeModifiedAt: parseDatabaseTimestamp(source.subtreeModifiedAt).getTime(),
+    }).where("iri", "=", destinationIri).returning("id").executeTakeFirstOrThrow();
   }
 
   /**
@@ -281,6 +308,16 @@ export class ResourceModel {
     const resource = await this.requireResource(iri);
     const storeId = this.parseDataStores(resource)[storeName];
     return storeId === undefined ? null : await this.getStoreJson(storeId);
+  }
+
+  /** Loads all persisted stores, including named stores and empty models. */
+  async getResourceStores(iri: string): Promise<Map<string, unknown>> {
+    const resource = await this.requireResource(iri);
+    const stores = new Map<string, unknown>();
+    for (const [name, id] of Object.entries(this.parseDataStores(resource))) {
+      stores.set(name, await this.getStoreJson(id));
+    }
+    return stores;
   }
 
   /**

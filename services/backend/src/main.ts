@@ -16,6 +16,7 @@ import { getSingleFile, getZip } from "./routes/generate.ts";
 import { exportPackageResource, importPackageResource } from "./routes/export-import-raw.ts";
 import { importResource, reloadResource } from "./routes/import.ts";
 import {
+  cloneProject,
   createPackageResource,
   createResource,
   deleteBlob,
@@ -95,6 +96,7 @@ application.delete(apiBasename + "/resources/blob", deleteBlob);
 
 // Operations on resoruces that are interpreted as packages
 application.get(apiBasename + "/resources/packages", getPackageResource);
+application.post(apiBasename + "/resources/clone-project", cloneProject);
 application.get(apiBasename + "/resources/export.zip", exportPackageResource);
 application.post(apiBasename + "/resources/packages", createPackageResource);
 application.patch(apiBasename + "/resources/packages", updateResource); // same

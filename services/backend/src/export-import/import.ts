@@ -1,5 +1,8 @@
 import { LOCAL_PACKAGE } from "@dataspecer/core-v2/model/known-models";
 import type { LanguageString } from "@dataspecer/core/core/core-resource";
+import type { EntityRecord } from "@dataspecer/core/entity-model";
+import type { ModelIdentifier } from "@dataspecer/core/model";
+import { remapModels } from "@dataspecer/core/model/clone";
 import { createSetEntityOperation, createUpdateEntityOperation, generateOperationId, type OperationInModel, type Transaction } from "@dataspecer/core/operation";
 import {
   createCreateModelOperation,
@@ -8,6 +11,7 @@ import {
   isCreateProjectOperation,
 } from "@dataspecer/core/project-model";
 import JSZip from "jszip";
+import { createStoredModelIdMapping } from "../models/clone.ts";
 import { composeModelId, PROJECT_MODEL_ID } from "../models/model-id.ts";
 import { ModelRepository } from "../models/model-repository.ts";
 import { deserializeModelEntities, resolveStoreModelType } from "../models/model-types.ts";
@@ -58,21 +62,29 @@ export class PackageImporter {
   /**
    * Imports the zip and returns the identifiers of the created projects.
    */
-  async doImport(buffer: Buffer): Promise<string[]> {
+  async doImport(buffer: Buffer, useNewIris = false): Promise<string[]> {
     const backup = await this.loadArchive(buffer);
     await migrateInMemoryBackup(backup, await loadMigrations());
 
     // Projects are the directories on the top level of the archive.
     const rootPackageDirectories = [...backup.directories.values()].filter((directory) => directory.files.has(".meta.json"));
 
-    const transactions: Transaction[] = [];
+    const models: Record<ModelIdentifier, EntityRecord> = Object.create(null);
+    let transactions: Transaction[] = [];
     for (const directory of rootPackageDirectories) {
       const metadata = this.readMetadata(directory.files.get(".meta.json"));
       transactions.push({
         id: generateOperationId(),
         time: metadata.metadata?.modificationDate,
-        operations: await this.createDirectoryOperations(directory, null),
+        operations: await this.createDirectoryOperations(directory, null, models),
       });
+    }
+
+    if (useNewIris) {
+      // Build one map for the whole archive before rewriting cross-project
+      // references. The initial transactions already contain every entity.
+      const mapping = createStoredModelIdMapping(models, transactions);
+      transactions = remapModels(mapping, {}, transactions).transactions;
     }
 
     const operations = transactions.flatMap((transaction) => transaction.operations);
@@ -95,7 +107,11 @@ export class PackageImporter {
    * Creates operations for a package directory and recursively imports its
    * direct resources and sub-packages. A null parent means this is a project.
    */
-  private async createDirectoryOperations(directory: InMemoryBackupDirectory, parentPackageId: string | null): Promise<OperationInModel[]> {
+  private async createDirectoryOperations(
+    directory: InMemoryBackupDirectory,
+    parentPackageId: string | null,
+    models: Record<ModelIdentifier, EntityRecord>,
+  ): Promise<OperationInModel[]> {
     const metadata = this.readMetadata(directory.files.get(".meta.json"));
     const stores = [...directory.files.entries()]
       .filter(([fileName]) => getResourcePrefix(fileName) === null)
@@ -103,7 +119,7 @@ export class PackageImporter {
         const storeName = getStoreName(fileName);
         return storeName === null || storeName === "meta" ? [] : [{ storeName, data }];
       });
-    const operations = this.createResourceOperations(metadata, parentPackageId, stores, true);
+    const operations = this.createResourceOperations(metadata, parentPackageId, stores, true, models);
 
     for (const [fileName, resourceMetadata] of directory.files) {
       const prefix = RESOURCE_METADATA_REGEX.exec(fileName)?.[1];
@@ -114,13 +130,13 @@ export class PackageImporter {
             const storeName = getStoreName(candidate);
             return storeName === null || storeName === "meta" ? [] : [{ storeName, data }];
           });
-        operations.push(...this.createResourceOperations(this.readMetadata(resourceMetadata), metadata.iri, resourceStores, false));
+        operations.push(...this.createResourceOperations(this.readMetadata(resourceMetadata), metadata.iri, resourceStores, false, models));
       }
     }
 
     for (const child of directory.directories.values()) {
       if (child.files.has(".meta.json")) {
-        operations.push(...(await this.createDirectoryOperations(child, metadata.iri)));
+        operations.push(...(await this.createDirectoryOperations(child, metadata.iri, models)));
       }
     }
 
@@ -132,6 +148,7 @@ export class PackageImporter {
     parentPackageId: string | null,
     stores: { storeName: string; data: JsonObject }[],
     isPackageDirectory: boolean,
+    models: Record<ModelIdentifier, EntityRecord>,
   ): OperationInModel[] {
     const iri = metadata.iri;
     const modelType = isPackageDirectory ? LOCAL_PACKAGE : (metadata.types?.[0] ?? "");
@@ -152,6 +169,7 @@ export class PackageImporter {
     for (const { storeName, data } of stores) {
       const modelId = composeModelId(iri, storeName);
       const entities = deserializeModelEntities(modelId, resolveStoreModelType(modelType, storeName), data);
+      models[modelId] = entities;
       for (const entity of Object.values(entities)) {
         operations.push({ modelId, operation: createSetEntityOperation(entity) });
       }

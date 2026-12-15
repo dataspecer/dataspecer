@@ -6,7 +6,7 @@
     "error": "An error occurred while importing some specifications",
     "error-title": "Import failed",
     "file-description": "Use this dialog to drop a Dataspecer ZIP archive.",
-    "file-warning": "The restored specification must not already exist. If it does, delete it first.",
+    "preserve-ids": "Preserve the original internal IDs",
     "import": "Import",
     "success": "Import was successful",
     "tab-file": "Restore archive",
@@ -32,6 +32,14 @@
   "changed-relative": "Changed {{val}}",
   "created-relative": "Created {{val}}",
   "close": "Close",
+  "clone-project": {
+    "title": "Clone project",
+    "clone": "Clone",
+    "copy-name": "Copy of {{name}}",
+    "include-history": "Include operation history",
+    "success": "Project cloned",
+    "error": "Could not clone the project. Please try again."
+  },
   "create-new": {
     "description-prefix": "Create a new dataspec under",
     "title": "Create new"

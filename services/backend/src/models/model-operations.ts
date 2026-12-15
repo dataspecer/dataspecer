@@ -64,9 +64,15 @@ export function diffModelEntitiesToOperations(modelId: string, modelType: string
  * virtual project model itself, named blob stores) fall back to the generic
  * entity operations. New resources are created before their content is
  * populated, with parent packages preceding their children. Removed resources
- * are deleted after the surviving models have been updated.
+ * are deleted after the surviving models have been updated. Use generic
+ * entity operations when exact entity IDs must survive replay, as some
+ * model-specific operations allocate their own IDs (e.g. visual views).
  */
-export function diffModelStates(previous: Record<string, EntityRecord>, next: Record<string, EntityRecord>): OperationInModel[] {
+export function diffModelStates(
+  previous: Record<string, EntityRecord>,
+  next: Record<string, EntityRecord>,
+  options: { useGenericOperations?: boolean } = {},
+): OperationInModel[] {
   const modelIds = new Set([...Object.keys(previous), ...Object.keys(next)]);
   const operations: OperationInModel[] = [];
   let projectEntities = previous[PROJECT_MODEL_ID] ?? {};
@@ -138,9 +144,13 @@ export function diffModelStates(previous: Record<string, EntityRecord>, next: Re
     // Structural operations account for model creation/removal and parent
     // links. Only the remaining project metadata needs entity operations.
     const projectEntity = (next[PROJECT_MODEL_ID]?.[modelId] ?? previous[PROJECT_MODEL_ID]?.[modelId]) as ProjectModelEntity | undefined;
-    const modelType = projectEntity?.modelType ?? NAMED_BLOB_STORE_TYPE;
     const previousEntities = modelId === PROJECT_MODEL_ID ? projectEntities : previous[modelId] ?? {};
-    operations.push(...diffModelEntitiesToOperations(modelId, modelType, previousEntities, next[modelId] ?? {}));
+    const nextEntities = next[modelId] ?? {};
+    if (options.useGenericOperations) {
+      operations.push(...changesToEntityOperations(diffEntities(previousEntities, nextEntities)).map(operation => ({ modelId, operation })));
+    } else {
+      operations.push(...diffModelEntitiesToOperations(modelId, projectEntity?.modelType ?? NAMED_BLOB_STORE_TYPE, previousEntities, nextEntities));
+    }
   }
 
   return [...operations, ...removals];
