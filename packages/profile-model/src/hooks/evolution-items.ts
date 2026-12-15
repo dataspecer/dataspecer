@@ -8,6 +8,7 @@ import {
   type SemanticModelRelationship,
   type SemanticModelRelationshipEnd,
 } from "@dataspecer/core-v2/semantic-model/concepts";
+import { isDataType } from "@dataspecer/core-v2/semantic-model/datatypes";
 import { deleteEntity } from "@dataspecer/core-v2/semantic-model/operations";
 import {
   isSemanticModelClassProfile,
@@ -180,6 +181,17 @@ export interface CreateRelationshipProfileItem extends EvolutionItemBase {
   operations: ProfileOperation[];
 }
 
+/**
+ * An attribute keeps its datatype IRI and is proposed once per domain class profile.
+ */
+export interface CreateAttributeProfileItem extends EvolutionItemBase {
+  kind: "create-attribute-profile";
+  domainProfileId: string;
+  datatype: string;
+  newProfileId: string;
+  operations: ProfileOperation[];
+}
+
 /** A new upstream generalization between profiled classes. */
 export interface CreateGeneralizationProfileItem extends EvolutionItemBase {
   kind: "create-generalization-profile";
@@ -221,6 +233,7 @@ export interface DeleteProfileItem extends EvolutionItemBase {
 export type EvolutionItem =
   | CreateClassProfileItem
   | CreateRelationshipProfileItem
+  | CreateAttributeProfileItem
   | CreateGeneralizationProfileItem
   | DeleteProfileItem
   | ModifyProfileItem;
@@ -310,28 +323,31 @@ export function deriveEvolutionItems(
     const [domainEnd, rangeEnd] = splitEnds(entity);
     if (!domainEnd?.concept || !rangeEnd?.concept) continue;
 
+    const rangeProfiles = isDataType(rangeEnd.concept) ? [null] : classProfileCandidates(rangeEnd.concept);
     for (const domain of classProfileCandidates(domainEnd.concept)) {
-      for (const range of classProfileCandidates(rangeEnd.concept)) {
+      for (const range of rangeProfiles) {
+        const rangeConcept = range?.profileId ?? rangeEnd.concept;
         // The concept → profile mapping is keyed by the concept, so a
         // self-referencing relationship is only offered with the same class
         // profile on both ends.
-        if (domainEnd.concept === rangeEnd.concept && domain.profileId !== range.profileId) continue;
+        if (domainEnd.concept === rangeEnd.concept && domain.profileId !== rangeConcept) continue;
         const mapping: EntityToProfileMapping = {
           [domainEnd.concept]: domain.profileId,
-          [rangeEnd.concept]: range.profileId,
+          [rangeEnd.concept]: rangeConcept,
         };
         const [operation] = isSemanticModelRelationshipProfile(entity)
           ? prepareProfileSemanticProfileRelationshipOperations([entity], mapping, [])
           : prepareProfileSemanticRelationshipOperations([entity], mapping, []);
         if (!operation) continue;
         items.push({
-          kind: "create-relationship-profile",
-          id: `create-relationship:${entity.id}:${domain.profileId}:${range.profileId}`,
+          ...(range
+            ? { kind: "create-relationship-profile", rangeProfileId: range.profileId }
+            : { kind: "create-attribute-profile", datatype: rangeConcept }),
+          id: `create-relationship:${entity.id}:${domain.profileId}:${rangeConcept}`,
           severity: "decision",
-          dependsOn: [...domain.dependsOn, ...range.dependsOn],
+          dependsOn: [...domain.dependsOn, ...(range?.dependsOn ?? [])],
           source: { entityId: entity.id, before: null, after: entity },
           domainProfileId: domain.profileId,
-          rangeProfileId: range.profileId,
           newProfileId: operation.entity.id,
           operations: [operation],
         });

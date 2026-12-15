@@ -216,6 +216,7 @@ export function itemStatus(reviewItem: ReviewItem, itemState: ItemState): ItemSt
 /** Order in which profile operations are safe to execute within a commit. */
 const COMMIT_ORDER: Record<EvolutionItem["kind"], number> = {
   "create-class-profile": 0,
+  "create-attribute-profile": 1,
   "create-relationship-profile": 1,
   "create-generalization-profile": 1,
   "modify-profile": 2,

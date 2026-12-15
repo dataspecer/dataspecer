@@ -45,6 +45,7 @@ const IMPORTANT_MODEL_TYPES = [LOCAL_SEMANTIC_MODEL];
 
 const SECTIONS: { id: string; kinds: EvolutionItem["kind"][] }[] = [
   { id: "new-classes", kinds: ["create-class-profile"] },
+  { id: "new-attributes", kinds: ["create-attribute-profile"] },
   { id: "new-relationships", kinds: ["create-relationship-profile"] },
   { id: "new-generalizations", kinds: ["create-generalization-profile"] },
   { id: "deletions", kinds: ["delete-profile"] },
