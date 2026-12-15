@@ -386,6 +386,7 @@ async function main(): Promise<void> {
       });
 
       const createSemanticModel = createCreateModelOperation(createProject.projectId, LOCAL_SEMANTIC_MODEL);
+      createSemanticModel.label = { cs: "Snapshot slovníku Český sémantický slovník veřejné správy" };
       operations.push({ modelId: PROJECT_MODEL_ID, operation: createSemanticModel });
 
       const store = semanticModel.dataStores.model;
@@ -401,13 +402,13 @@ async function main(): Promise<void> {
       createProject.label = correctLegacyModelLabelLanguage(
         projectLabels.find(label => Object.keys(label).length > 0) ?? { cs: project.iri },
       );
+      const projectName = createProject.label.cs ?? createProject.label.en ?? Object.values(createProject.label)[0] ?? project.iri;
       if (schema) {
-        createSemanticModel.label = correctLegacyModelLabelLanguage(schema.pimHumanLabel);
         createSemanticModel.description = schema.pimHumanDescription ?? {};
       }
       const mainSemanticEntity = {
         id: createSemanticModel.modelId, type: [LOCAL_SEMANTIC_MODEL],
-        label: createSemanticModel.label ?? {},
+        label: createSemanticModel.label,
         baseIri: null,
         source: {
           type: "subgraph",
@@ -427,7 +428,7 @@ async function main(): Promise<void> {
       operations.push(...convertedInModel);
 
       const createProfile = createCreateModelOperation(createProject.projectId, LOCAL_SEMANTIC_MODEL);
-      createProfile.label = { cs: "Aplikační profil" };
+      createProfile.label = { cs: `Aplikační profil pro ${projectName}` };
       const profileEntities: EntityRecord = {};
       await SemanticProfileModelOperations.profileEntities({
         targetModel: {
@@ -517,7 +518,7 @@ async function main(): Promise<void> {
         })
         .where("iri", "=", createProject.projectId).returning("id").executeTakeFirstOrThrow();
       report.push([
-        createProject.label.cs ?? createProject.label.en ?? Object.values(createProject.label)[0] ?? project.iri,
+        projectName,
         (metadata?.tags ?? []).join("; "),
         `https://xn--slovnk-7va.gov.cz/generujeme/specification?dataSpecificationIri=${encodeURIComponent(project.iri)}`,
         createProject.projectId,
