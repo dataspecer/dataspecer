@@ -21,6 +21,7 @@ export const Schema = ({ isOpen, resolve, iri, defaultTag }: { iri: string; defa
   const [preset, setPreset] = useState("sgov");
   const [selection, setSelection] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const sgovTitle = t("project-wizard:projects.schema.sgov-title");
 
   const formSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -33,10 +34,13 @@ export const Schema = ({ isOpen, resolve, iri, defaultTag }: { iri: string; defa
       const name = (event.target as any)["name"].value;
       //const description = (event.target as any)["description"].value;
 
-      const metadata = { label: { [i18n.language]: name }, tags: parseTags(tags) };
       const dataSpecificationId = await getSpecificationService(iri).createDataSpecification({
-        ...metadata,
-        includeSgov: preset !== "ofn",
+        label: { [i18n.language]: name },
+        profileLabel: { [i18n.language]: t("project-wizard:projects.schema.profile-label", { name }) },
+        sgovLabel: preset === "sgov"
+          ? { [i18n.language]: t("project-wizard:projects.schema.snapshot-label", { name: sgovTitle }) }
+          : undefined,
+        tags: parseTags(tags),
         configuration: instanceConfiguration.predefinedConfiguration,
       });
       if (preset === "ofn") {
@@ -119,7 +123,7 @@ export const Schema = ({ isOpen, resolve, iri, defaultTag }: { iri: string; defa
                   >
                     <img src="https://flagcdn.com/w40/cz.png" srcSet="https://flagcdn.com/w80/cz.png 2x" className="mt-px w-5 shrink-0 block" alt="" />
                     <div className="space-y-1">
-                      <p className="text-sm font-medium leading-none">{t("project-wizard:projects.schema.sgov-title")}</p>
+                      <p className="text-sm font-medium leading-none">{sgovTitle}</p>
                       <p className="text-sm text-muted-foreground">{t("project-wizard:projects.schema.sgov-description")}</p>
                     </div>
                   </Label>

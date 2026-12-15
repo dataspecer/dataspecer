@@ -16,8 +16,10 @@
     },
     "schema": {
       "create-title": "Create data schema",
+      "profile-label": "Application profile for {{name}}",
       "sgov-description": "Uses SGOV as a source ontology and local semantic model to store applied changes.",
-      "sgov-title": "Czech Semantic Government Vocabulary"
+      "sgov-title": "Czech Semantic Government Vocabulary",
+      "snapshot-label": "Snapshot of {{name}}"
     },
     "vocabulary": {
       "create-title": "Create a new vocabulary",

@@ -33,15 +33,16 @@ export class StructureEditorBackendService extends BackendPackageService {
   }
 
   /**
-   * Creates new package with empty semantic model as PIM.
+   * Creates a data specification with an application profile and an optional SGOV snapshot.
    * @returns Data specification ID
    */
   public async createDataSpecification(set: {
     tags?: string[];
-    label?: LanguageString;
-    includeSgov?: boolean;
+    label: LanguageString;
+    profileLabel: LanguageString;
+    sgovLabel?: LanguageString;
     configuration?: AllConfiguration;
-  } = {}): Promise<string> {
+  }): Promise<string> {
     // The project, its models and their content are created by a single
     // transaction - the first one of the project's own history.
     const projectId = generateEntityId();
@@ -50,9 +51,7 @@ export class StructureEditorBackendService extends BackendPackageService {
     createProject.label = set.label;
 
     const createPim = createCreateModelOperation(projectId, LOCAL_SEMANTIC_MODEL);
-    createPim.label = { en: "Main Application Profile", cs: "Hlavní aplikační profil" };
-    const createSgov = createCreateModelOperation(projectId, LOCAL_SEMANTIC_MODEL);
-    createSgov.label = { en: "SGOV cache", cs: "SGOV cache" };
+    createPim.label = set.profileLabel;
     const createConfiguration = createCreateModelOperation(projectId, V1.GENERATOR_CONFIGURATION);
     createConfiguration.label = { en: "Artifact configuration" };
 
@@ -78,7 +77,7 @@ export class StructureEditorBackendService extends BackendPackageService {
         operation: createSetEntityOperation({
           id: createPim.modelId,
           type: [LOCAL_SEMANTIC_MODEL],
-          label: set.label ?? {},
+          label: createPim.label,
           subType: SEMANTIC_MODEL_APPLICATION_PROFILE_SUBTYPE,
         } as Entity),
       },
@@ -91,7 +90,9 @@ export class StructureEditorBackendService extends BackendPackageService {
       },
     ];
 
-    if (set.includeSgov !== false) {
+    if (set.sgovLabel) {
+      const createSgov = createCreateModelOperation(projectId, LOCAL_SEMANTIC_MODEL);
+      createSgov.label = set.sgovLabel;
       operations.push(
         { modelId: PROJECT_MODEL_ID, operation: createSgov },
         {
@@ -99,7 +100,7 @@ export class StructureEditorBackendService extends BackendPackageService {
           operation: createSetEntityOperation({
             id: createSgov.modelId,
             type: [LOCAL_SEMANTIC_MODEL],
-            label: set.label ?? {},
+            label: createSgov.label,
             source: {
               type: "subgraph",
               provider: "sgov",

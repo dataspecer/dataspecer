@@ -16,8 +16,10 @@
     },
     "schema": {
       "create-title": "Vytvořit datové schéma",
+      "profile-label": "Aplikační profil pro {{name}}",
       "sgov-description": "Používá SSP jako zdrojovou ontologii a lokální sémantický model pro uložení aplikovaných změn.",
-      "sgov-title": "Český sémantický slovník veřejné správy"
+      "sgov-title": "Český sémantický slovník veřejné správy",
+      "snapshot-label": "Snapshot slovníku {{name}}"
     },
     "vocabulary": {
       "create-title": "Vytvořit nový slovník",
