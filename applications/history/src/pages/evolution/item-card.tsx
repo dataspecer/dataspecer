@@ -1,3 +1,4 @@
+import { SemanticEntityName } from "@/components/operation-row/text-utils";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -116,7 +117,7 @@ function isCreateItem(kind: string): boolean {
 function ItemTitle({ reviewItem, effectiveEntities }: { reviewItem: ReviewItem; effectiveEntities: EntityRecord }) {
   const { t } = useTranslation();
   const { group, item } = reviewItem;
-  const sourceName = <SourceName effectiveEntities={effectiveEntities} source={item.source} />;
+  const sourceName = <SourceName key="name" effectiveEntities={effectiveEntities} source={item.source} />;
 
   switch (item.kind) {
     case "create-class-profile":
@@ -128,16 +129,22 @@ function ItemTitle({ reviewItem, effectiveEntities }: { reviewItem: ReviewItem; 
           <p className="text-xs text-muted-foreground">{t("evolution.item.create-class-hint")}</p>
         </>
       );
+    case "create-attribute-profile":
     case "create-relationship-profile":
       return (
         <>
           <p className="text-sm font-medium">
-            <Trans i18nKey="evolution.item.create-relationship" components={{ name: sourceName }} />
+            <Trans
+              i18nKey={item.kind === "create-attribute-profile" ? "evolution.item.create-attribute" : "evolution.item.create-relationship"}
+              components={{ name: sourceName }}
+            />
           </p>
           <p className="text-xs text-muted-foreground flex items-center gap-1">
             <ProfileName group={group} effectiveEntities={effectiveEntities} profileId={item.domainProfileId} />
             <ArrowRight className="h-3 w-3" />
-            <ProfileName group={group} effectiveEntities={effectiveEntities} profileId={item.rangeProfileId} />
+            {item.kind === "create-attribute-profile"
+              ? <SemanticEntityName entityId={item.datatype} entities={effectiveEntities} />
+              : <ProfileName group={group} effectiveEntities={effectiveEntities} profileId={item.rangeProfileId} />}
           </p>
         </>
       );

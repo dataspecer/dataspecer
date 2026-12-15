@@ -1,6 +1,7 @@
 import { LOCAL_PACKAGE, LOCAL_SEMANTIC_MODEL } from "@dataspecer/core-v2/model/known-models";
 import type { LanguageString, MainSemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
 import { diffEntities, type Entity, type EntityRecord } from "@dataspecer/core/entity-model";
+import { remapIds, remapModels } from "@dataspecer/core/model/clone";
 import {
   createUpdateEntityOperation,
   isSetEntityOperation,
@@ -24,11 +25,13 @@ import {
 } from "@dataspecer/core/project-model";
 import { v4 as uuidv4 } from "uuid";
 import configuration from "../configuration.ts";
+import { createStoredModelIdMapping, renewTransactionIds } from "./clone.ts";
 import { composeModelId, PROJECT_MODEL_ID, splitModelId } from "./model-id.ts";
 import {
   applyOperationsToModelEntities,
   applyUndoOperationToModels,
   diffModelEntitiesToOperations,
+  diffModelStates,
   entityChangesToEvents,
   groupTransactionOperations,
   type UndoHistoryTransaction,
@@ -109,6 +112,88 @@ export class ModelRepository implements ModelRepositoryType {
   constructor(resourceModel: ResourceModel, transactionModel: TransactionModel) {
     this.resourceModel = resourceModel;
     this.transactionModel = transactionModel;
+  }
+
+  /**
+   * Clones the owned resource tree of a top-level project. Reused projects
+   * are referenced by the package stores and remain outside the selection.
+   */
+  async cloneProject(
+    sourceId: ModelIdentifier,
+    options: { includeHistory?: boolean; label?: LanguageString } = {},
+  ): Promise<Package | "not-found" | "not-project"> {
+    const source = await this.resourceModel.getResource(sourceId);
+    if (!source) {
+      return "not-found";
+    }
+    if (source.types[0] !== LOCAL_PACKAGE || await this.resourceModel.getParentIri(sourceId) !== PROJECT_ROOT_IRI) {
+      return "not-project";
+    }
+
+    const history = options.includeHistory ? await this.transactionModel.getBranchTransactions(sourceId) : [];
+    const project = await buildProjectModelEntities(sourceId, iri => this.resourceModel.getPackage(iri));
+    const models: Record<ModelIdentifier, EntityRecord> = { [PROJECT_MODEL_ID]: project };
+    const storesToCopy = new Map<ModelIdentifier, unknown>();
+    for (const [iri, entity] of Object.entries(project)) {
+      models[iri] = {};
+      for (const [storeName, data] of await this.resourceModel.getResourceStores(iri)) {
+        const modelId = composeModelId(iri, storeName);
+        const entities = deserializeStoredModel(modelId, entity.modelType, data) ?? {};
+        models[modelId] = entities;
+        // A snapshot diff emits no operations for an empty store.
+        if (history.length > 0 || Object.keys(entities).length === 0) {
+          storesToCopy.set(modelId, data);
+        }
+      }
+    }
+
+    const mapping = createStoredModelIdMapping(models, history);
+    // With history, copy the persisted stores directly. This also preserves
+    // data outside the entities, such as embedded PSM operation logs.
+    const copy = remapModels(mapping, history.length > 0 ? { [PROJECT_MODEL_ID]: project } : models, history);
+    const projectId = mapping.get(sourceId)!;
+    const clonedProject = copy.models[PROJECT_MODEL_ID] as EntityRecord<ProjectModelEntity>;
+    for (const iri of Object.keys(clonedProject)) {
+      if (await this.resourceModel.getResource(iri)) {
+        throw new Error(`Cannot clone resource "${iri}" because it already exists.`);
+      }
+    }
+
+    try {
+      if (copy.transactions.length === 0) {
+        if (options.label !== undefined) {
+          clonedProject[projectId]!.label = options.label;
+        }
+        const operations = diffModelStates({}, copy.models, { useGenericOperations: true });
+        await this.applyTransactions(projectId, [{ id: uuidv4(), operations }]);
+      } else {
+        // Legacy histories can be incomplete, so the snapshot and the log
+        // are copied independently.
+        await this.applyProjectStructure(projectId, {}, clonedProject);
+        renewTransactionIds(copy.transactions);
+        await this.transactionModel.createTransactions(projectId, copy.transactions);
+        if (options.label !== undefined && !deepEqual(options.label, clonedProject[projectId]!.label)) {
+          await this.applyTransactions(projectId, [{
+            id: uuidv4(),
+            operations: [{ modelId: PROJECT_MODEL_ID, operation: createUpdateEntityOperation(projectId, { label: options.label }) }],
+          }]);
+        }
+      }
+
+      for (const [modelId, data] of storesToCopy) {
+        const { iri, storeName } = splitModelId(mapping.get(modelId)!);
+        await this.resourceModel.setResourceStoreJson(iri, remapIds(mapping, data), storeName);
+      }
+      for (const iri of Object.keys(project)) {
+        await this.resourceModel.copyResourceMetadata(iri, mapping.get(iri)!, mapping, iri === sourceId ? options.label : undefined);
+      }
+      return (await this.getPackage(projectId))!;
+    } catch (error) {
+      if (await this.resourceModel.getResource(projectId)) {
+        await this.resourceModel.deleteResource(projectId);
+      }
+      throw error;
+    }
   }
 
   /**
@@ -741,7 +826,7 @@ export class ModelRepository implements ModelRepositoryType {
     // Structural fields follow from the resource tree itself, everything else
     // of a project model entity is the resource's user metadata.
     const userMetadataOf = (entity: Entity): Record<string, unknown> => {
-      const { id, type, modelType, subModels, ...userMetadata } = entity as Record<string, unknown> & Entity;
+      const { id, type, modelType, subModels, projectId, reusedProjects, ...userMetadata } = entity as Record<string, unknown> & Entity;
       return userMetadata;
     };
 

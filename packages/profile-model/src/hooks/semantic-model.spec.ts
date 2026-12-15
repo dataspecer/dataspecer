@@ -1,4 +1,6 @@
 import { describe, test, expect } from "vitest";
+import type { EntityRecord } from "@dataspecer/core/entity-model";
+import { applyOperationsToSemanticModel } from "@dataspecer/core-v2/semantic-model";
 import { createDefaultSemanticModelBuilder } from "@dataspecer/semantic-model";
 import {
   createClass,
@@ -178,6 +180,39 @@ describe("analyzeEvolution", () => {
       expect(relItem.domainProfileId).toBe("p-person");
       expect(relItem.rangeProfileId).toBe(classItem.newProfileId);
       expect((relItem.operations[0] as any).entity.ends[1].concept).toBe(classItem.newProfileId);
+    });
+
+    test("a new attribute on a new class depends on the class profile and keeps its datatype", () => {
+      const datatype = "http://www.w3.org/2001/XMLSchema#string";
+      const { items } = analyzeEvolution({}, [
+        createRelationship({
+          id: "subjectTypeName",
+          ends: [
+            { iri: null, concept: "SubjectType" },
+            { iri: "subjectTypeName", concept: datatype, name: { en: "subject type name" } },
+          ],
+        }),
+        createClass({ id: "SubjectType", name: { en: "Subject type" } }),
+      ], {});
+
+      expect(items).toHaveLength(2);
+      const classItem = items.find((item) => item.kind === "create-class-profile")!;
+      const attributeItem = items.find((item) => item.kind === "create-attribute-profile")!;
+      expect(attributeItem).toMatchObject({
+        source: { entityId: "subjectTypeName" },
+        dependsOn: [classItem.id],
+        domainProfileId: classItem.newProfileId,
+        datatype,
+      });
+
+      const profile: EntityRecord = {};
+      applyOperationsToSemanticModel(profile, [...classItem.operations, ...attributeItem.operations]);
+      expect(profile[attributeItem.newProfileId]).toMatchObject({
+        ends: [
+          { concept: classItem.newProfileId },
+          { concept: datatype, profiling: ["subjectTypeName"], nameFromProfiled: "subjectTypeName" },
+        ],
+      });
     });
 
     test("new relationship between classes with no profiles produces no item", () => {

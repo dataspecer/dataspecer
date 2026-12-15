@@ -7,11 +7,13 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { BetterModalProps } from "@/lib/better-modal";
-import { requestLoadPackage } from "@/package";
+import { LOCAL_ROOT_IRI, requestLoadPackage } from "@/package";
 import { AlertCircleIcon } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { Field } from "@/components/ui/field";
+import { Checkbox } from "@/components/ui/checkbox";
 
 export interface AddImportedProps {
   id: string;
@@ -23,6 +25,7 @@ export const AddImported = ({ id, urlOnly, isOpen, resolve }: AddImportedProps &
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [preserveIds, setPreserveIds] = useState(false);
 
   const formSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -86,6 +89,7 @@ export const AddImported = ({ id, urlOnly, isOpen, resolve }: AddImportedProps &
     try {
       const formData = new FormData();
       formData.append('file', file);
+      formData.append("useNewIris", String(!preserveIds));
 
       const result = await fetch(import.meta.env.VITE_BACKEND + "/resources/import-zip", {
         method: "POST",
@@ -94,7 +98,7 @@ export const AddImported = ({ id, urlOnly, isOpen, resolve }: AddImportedProps &
 
       if (result.ok) {
         toast.success(t("add-imported.success"));
-        requestLoadPackage("http://dataspecer.com/packages/local-root", true);
+        requestLoadPackage(LOCAL_ROOT_IRI, true);
         resolve(true);
       } else {
         const data = await result.json().catch(() => null) as { code?: unknown } | null;
@@ -170,7 +174,10 @@ export const AddImported = ({ id, urlOnly, isOpen, resolve }: AddImportedProps &
             </TabsContent>
             <TabsContent value="file">
               <CardDescription className="">{t("add-imported.file-description")}</CardDescription>
-              <CardDescription className="mb-2 text-red-700">{t("add-imported.file-warning")}</CardDescription>
+              <Field orientation="horizontal" className="my-3 flex items-center gap-2">
+                <Checkbox id="preserve-ids-checkbox" checked={preserveIds} disabled={loading} onCheckedChange={val => setPreserveIds(val === true)} />
+                <Label htmlFor="preserve-ids-checkbox">{t("add-imported.preserve-ids")}</Label>
+              </Field>
               <Dropzone
                 accept={{
                   "application/zip": [],

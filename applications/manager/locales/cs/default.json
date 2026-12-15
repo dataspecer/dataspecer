@@ -6,7 +6,7 @@
     "error": "Při importu některých specifikací nastala chyba",
     "error-title": "Import selhal",
     "file-description": "V tomto dialogu můžete obnovit specifikaci ze záložního ZIP souboru.",
-    "file-warning": "Obnovovaná specifikace nesmí v Dataspeceru existovat. Pokud existuje, nejprve ji smažte.",
+    "preserve-ids": "Zachovat původní interní ID",
     "import": "Importovat",
     "success": "Import proběhl v pořádku",
     "tab-file": "Obnovit ze souboru",
@@ -32,6 +32,14 @@
   "changed-relative": "Změněno {{val}}",
   "created-relative": "Vytvořeno {{val}}",
   "close": "Zavřít",
+  "clone-project": {
+    "title": "Klonovat projekt",
+    "clone": "Klonovat",
+    "copy-name": "Kopie {{name}}",
+    "include-history": "Zahrnout historii změn",
+    "success": "Projekt byl naklonován",
+    "error": "Projekt se nepodařilo naklonovat. Zkuste to prosím znovu."
+  },
   "create-new": {
     "description-prefix": "Vytvořit nový balíček/model pod",
     "title": "Vytvořit nový"

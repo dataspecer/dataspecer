@@ -210,6 +210,7 @@
     "retyped-upstream": "the class at this end changed upstream",
     "section": {
       "new-classes": "New classes",
+      "new-attributes": "New attributes",
       "new-relationships": "New relationships",
       "new-generalizations": "New generalizations",
       "deletions": "Deletions",
@@ -218,6 +219,7 @@
     "item": {
       "create-class": "New class <name />",
       "create-class-hint": "Create a class profile for it",
+      "create-attribute": "New attribute <name />",
       "create-relationship": "New relationship <name />",
       "create-generalization": "New generalization",
       "specializes": "<child /> specializes <parent />",

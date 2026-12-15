@@ -8,6 +8,7 @@ import { createModelInstructions } from "./known-models";
 import { StructureEditorBackendService } from "./structure-editor-backend-service";
 
 const backendUrl = import.meta.env.VITE_BACKEND;
+export const LOCAL_ROOT_IRI = "http://dataspecer.com/packages/local-root";
 
 type ResourceWithIris = Package & {
     subResourcesIri: string[];

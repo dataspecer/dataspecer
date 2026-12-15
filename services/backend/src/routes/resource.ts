@@ -4,6 +4,23 @@ import express from "express";
 import { z } from "zod";
 import { v4 as uuidv4 } from 'uuid';
 
+export const cloneProject = asyncHandler(async (request: express.Request, response: express.Response) => {
+    const { iri } = z.object({ iri: z.string().min(1) }).parse(request.query);
+    const options = z.object({
+        includeHistory: z.boolean().default(false),
+        label: z.record(z.string(), z.string()).optional(),
+    }).strict().parse(request.body ?? {});
+
+    const result = await modelRepository.cloneProject(iri, options);
+    if (result === "not-found") {
+        response.status(404).json({ error: "Project not found." });
+    } else if (result === "not-project") {
+        response.status(400).json({ error: "Only a top-level project can be cloned." });
+    } else {
+        response.status(201).json(result);
+    }
+});
+
 export const getResource = asyncHandler(async (request: express.Request, response: express.Response) => {
     const querySchema = z.object({
         iri: z.string().min(1),

@@ -67,6 +67,7 @@
     "./io/stream/stream-dictionary": "./lib/io/stream/stream-dictionary.js",
     "./io/stream/stream-dictionary.js": "./lib/io/stream/stream-dictionary.js",
     "./model": "./lib/model/index.js",
+    "./model/clone": "./lib/model/clone/index.js",
     "./operation": "./lib/operation/index.js",
     "./project-model": "./lib/project-model/index.js",
     "./project-model/legacy": "./lib/project-model/legacy/index.js",

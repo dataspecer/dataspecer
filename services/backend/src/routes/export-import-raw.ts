@@ -38,11 +38,12 @@ export const exportPackageResource = asyncHandler(async (request: express.Reques
 
 export const importPackageResource = asyncHandler(async (request: express.Request, response: express.Response) => {
   const file = request.file!.buffer;
+  const useNewIris = z.enum(["true", "false"]).optional().parse(request.body.useNewIris) === "true";
 
   const importer = new PackageImporter(modelRepository);
   let imported: string[];
   try {
-    imported = await importer.doImport(file);
+    imported = await importer.doImport(file, useNewIris);
   } catch (error) {
     if (error instanceof BackupVersionTooNewError) {
       response.status(400).json({

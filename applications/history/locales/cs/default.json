@@ -215,6 +215,7 @@
     "retyped-upstream": "třída na tomto konci se ve slovníku změnila",
     "section": {
       "new-classes": "Nové třídy",
+      "new-attributes": "Nové atributy",
       "new-relationships": "Nové vztahy",
       "new-generalizations": "Nové generalizace",
       "deletions": "Smazání",
@@ -223,6 +224,7 @@
     "item": {
       "create-class": "Nová třída <name />",
       "create-class-hint": "Vytvořit pro ni profil třídy",
+      "create-attribute": "Nový atribut <name />",
       "create-relationship": "Nový vztah <name />",
       "create-generalization": "Nová generalizace",
       "specializes": "<child /> specializuje <parent />",

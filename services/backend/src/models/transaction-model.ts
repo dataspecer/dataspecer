@@ -253,16 +253,12 @@ export class TransactionModel {
   }
 
   /**
-   * Returns the transaction history of a branch of the project, oldest first,
-   * with parsed operations and down events. Used for interpreting undo
-   * operations, see the ModelRepository.
-   *
    * The branch is referenced the same way as in {@link createTransactions}:
    * when a named branch does not exist yet, the history ends at the
    * transaction new transactions would be chained onto, see
    * {@link getUnbranchedTipId}.
    */
-  async getBranchHistory(projectIri: string, branch: BranchReference = "main"): Promise<HistoryTransaction[]> {
+  private async loadBranchHistory(projectIri: string, branch: BranchReference) {
     const projectId = await this.getProjectId(projectIri);
     if (projectId === null) {
       return [];
@@ -275,12 +271,35 @@ export class TransactionModel {
 
     const tipId = branchRecord !== null ? branchRecord.transactionId : await this.getUnbranchedTipId(this.database, projectId);
 
-    const rows = await this.loadTransactionChain(tipId);
+    return this.loadTransactionChain(tipId);
+  }
+
+  /**
+   * Returns the operations and down events required to interpret undo,
+   * oldest first.
+   */
+  async getBranchHistory(projectIri: string, branch: BranchReference = "main"): Promise<HistoryTransaction[]> {
+    const rows = await this.loadBranchHistory(projectIri, branch);
     return rows.map((row) => ({
       clientId: row.clientId,
       createdAt: parseDatabaseTimestamp(row.createdAt),
       operations: row.operations.map((operation) => ({ modelId: operation.modelId, operation: JSON.parse(operation.data) as Operation })),
       downEvents: row.downEvents === null ? null : (JSON.parse(row.downEvents) as TransactionEvents),
+    }));
+  }
+
+  /**
+   * Reads a branch in the format accepted by createTransactions. Keeping
+   * the recorded events preserves undo even for partially recorded histories.
+   */
+  async getBranchTransactions(projectIri: string, branch: BranchReference = "main"): Promise<TransactionWithEvents[]> {
+    const rows = await this.loadBranchHistory(projectIri, branch);
+    return rows.map(row => ({
+      id: row.clientId,
+      time: parseDatabaseTimestamp(row.createdAt).toISOString(),
+      operations: row.operations.map(operation => ({ modelId: operation.modelId, operation: JSON.parse(operation.data) as Operation })),
+      upEvents: row.upEvents === null ? undefined : JSON.parse(row.upEvents),
+      downEvents: row.downEvents === null ? undefined : JSON.parse(row.downEvents),
     }));
   }
 
