@@ -12,11 +12,13 @@ import { TagField, parseTags } from "@/components/tag-field";
 import { packageService } from "@/package";
 import { OfnVocabularies } from "./ofn-vocabularies";
 import { ProjectWizardForm } from "./project-wizard-form";
+import { useNameAndIri } from "./use-project-name-and-base-iri";
 
 export const Profile = ({ isOpen, resolve, iri, defaultTag }: { iri: string; defaultTag?: string } & BetterModalProps<boolean>) => {
   const { t } = useTranslation();
   const instanceConfiguration = useContext(InstanceConfigurationContext);
   const [loading, setLoading] = useState(false);
+  const { name, setName, baseIri, setBaseIri } = useNameAndIri(t("project-wizard:projects.application-profile.title"), "https://example.com/profile/{slug}#");
   const [tags, setTags] = useState(defaultTag ?? "");
   const [showOfn, setShowOfn] = useState(false);
   const [selection, setSelection] = useState<string[]>([]);
@@ -42,9 +44,7 @@ export const Profile = ({ isOpen, resolve, iri, defaultTag }: { iri: string; def
         return;
       }
 
-      const label = formData.get("name") as string;
       const description = formData.get("description") as string;
-      const baseIri = formData.get("base-url") as string;
       const autoProfile = formData.get("auto-profile") === "on";
 
       const response = await fetch(import.meta.env.VITE_BACKEND + "/new/application-profile?parentIri=" + encodeURIComponent(iri), {
@@ -55,9 +55,9 @@ export const Profile = ({ isOpen, resolve, iri, defaultTag }: { iri: string; def
         body: JSON.stringify({
           specifications: urls.map((url: string) => ({ url })),
           ofnVocabularies: selection,
-          label: label || undefined,
+          label: name || undefined,
           description: description || undefined,
-          baseIri: baseIri,
+          baseIri,
           autoProfile: autoProfile,
           configuration: instanceConfiguration.predefinedConfiguration,
         }),
@@ -132,7 +132,7 @@ export const Profile = ({ isOpen, resolve, iri, defaultTag }: { iri: string; def
             </div>
             <div className="grid gap-2">
               <Label htmlFor="name">{t("form.name.name")}</Label>
-              <Input id="name" name="name" placeholder={t("form.name.instruction")} />
+              <Input id="name" name="name" placeholder={t("form.name.instruction")} value={name} onChange={(event) => setName(event.target.value)} />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="description">{t("form.description.name")}</Label>
@@ -143,7 +143,7 @@ export const Profile = ({ isOpen, resolve, iri, defaultTag }: { iri: string; def
                 {t("form.base-iri.name")}
                 <span className="text-red-500">*</span>
               </Label>
-              <Input id="base-url" name="base-url" placeholder={t("form.base-iri.instruction")} defaultValue="https://example.com/profile/vocabulary#" />
+              <Input id="base-url" name="base-url" placeholder={t("form.base-iri.instruction")} value={baseIri} onChange={(event) => setBaseIri(event.target.value)} />
             </div>
             <TagField value={tags} onChange={setTags} />
             {/* <div className="grid gap-2">

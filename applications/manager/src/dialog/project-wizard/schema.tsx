@@ -96,7 +96,7 @@ export const Schema = ({ isOpen, resolve, iri, defaultTag }: { iri: string; defa
                 {t("form.name.name")}
                 <span className="text-red-500">*</span>
               </Label>
-              <Input id="name" placeholder={t("form.name.instruction")} required />
+              <Input id="name" placeholder={t("form.name.instruction")} required defaultValue={t("project-wizard:projects.data-schema.title")} />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="description">{t("form.description.name")}</Label>

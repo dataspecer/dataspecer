@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { TagField, parseTags } from "@/components/tag-field";
 import { ProjectWizardForm } from "./project-wizard-form";
+import { useNameAndIri } from "./use-project-name-and-base-iri";
 
 /**
  * Model id the backend uses to address operations that change the project
@@ -32,6 +33,7 @@ export const Vocabulary = ({ isOpen, resolve, defaultTag }: { iri: string; defau
   const {t, i18n} = useTranslation();
   const instanceConfiguration = useContext(InstanceConfigurationContext);
   const [loading, setLoading] = useState(false);
+  const { name, setName, baseIri, setBaseIri } = useNameAndIri(t("project-wizard:projects.vocabulary.title"), "https://example.com/vocabulary/{slug}#");
   const [tags, setTags] = useState(defaultTag ?? "");
 
   const formSubmit = async (event: React.FormEvent) => {
@@ -41,9 +43,7 @@ export const Vocabulary = ({ isOpen, resolve, defaultTag }: { iri: string; defau
     setLoading(true);
 
     try {
-      const name = (event.target as any)["name"].value;
       const description = (event.target as any)["description"].value;
-      const baseIri = (event.target as any)["base-url"].value;
       const selectedTags = parseTags(tags);
 
       const projectId = generateEntityId();
@@ -105,7 +105,7 @@ export const Vocabulary = ({ isOpen, resolve, defaultTag }: { iri: string; defau
       >
         <div className="grid gap-2">
           <Label htmlFor="name">{t("form.name.name")}<span className="text-red-500">*</span></Label>
-          <Input id="name" placeholder={t("form.name.instruction")} required />
+          <Input id="name" placeholder={t("form.name.instruction")} value={name} onChange={(event) => setName(event.target.value)} required />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="description">{t("form.description.name")}</Label>
@@ -113,7 +113,7 @@ export const Vocabulary = ({ isOpen, resolve, defaultTag }: { iri: string; defau
         </div>
         <div className="grid gap-2">
           <Label htmlFor="base-url">{t("form.base-iri.name")}</Label>
-          <Input id="base-url" placeholder={t("form.base-iri.instruction")} defaultValue="https://example.com/vocabulary#" />
+          <Input id="base-url" placeholder={t("form.base-iri.instruction")} value={baseIri} onChange={(event) => setBaseIri(event.target.value)} />
         </div>
         <TagField value={tags} onChange={setTags} />
         {/* <div className="grid gap-2">
