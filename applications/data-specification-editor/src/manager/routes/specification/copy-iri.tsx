@@ -7,8 +7,8 @@ import {useSnackbar} from "notistack";
 export const CopyIri: React.FC<{iri: string}> = ({iri}) => {
   const {enqueueSnackbar} = useSnackbar();
 
-  const copyIri = useCallback(() => {
-    if (copy(iri)) {
+  const copyIri = useCallback(async () => {
+    if (await copy(iri, {fallbackToPrompt: true})) {
       enqueueSnackbar("IRI copied to clipboard", {variant: "success"});
     } else {
       enqueueSnackbar("Unable to copy IRI to clipboard", {variant: "error"});

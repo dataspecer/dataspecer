@@ -1,9 +1,11 @@
+import type { Configuration, ConfigurationChain } from "@dataspecer/core/configuration";
 import {
   DocumentationConfiguration,
-  internalDefaultDocumentationConfiguration,
-  internalMergeDocumentationConfigurations,
-  PartialDocumentationConfiguration,
-} from "@dataspecer/documentation/configuration";
+  baseDefaultDocumentationConfiguration,
+  resolveDocumentationConfig,
+  documentationConfig,
+  type ConfigWithDocumentation,
+} from "@dataspecer/documentation";
 import { defaultJsonPartials } from "@dataspecer/json/documentation";
 import { defaultXmlPartials } from "@dataspecer/xml/documentation";
 
@@ -11,10 +13,10 @@ import { defaultXmlPartials } from "@dataspecer/xml/documentation";
  * Default, complete configuration for the documentation generator.
  */
 export const defaultDocumentationConfiguration: DocumentationConfiguration = {
-  ...internalDefaultDocumentationConfiguration,
+  ...baseDefaultDocumentationConfiguration,
 
   partials: {
-    ...internalDefaultDocumentationConfiguration.partials,
+    ...baseDefaultDocumentationConfiguration.partials,
     ...defaultJsonPartials,
     ...defaultXmlPartials,
   },
@@ -24,8 +26,8 @@ export const defaultDocumentationConfiguration: DocumentationConfiguration = {
  * Merges documentation configurations. It already includes the default configuration.
  * @returns Complete configuration for the documentation generator.
  */
-export function mergeDocumentationConfigurations(configurations: PartialDocumentationConfiguration[]): DocumentationConfiguration {
-  return internalMergeDocumentationConfigurations([defaultDocumentationConfiguration, ...configurations]);
+export function resolveSpecificationDocumentationConfig(configurations: ConfigurationChain<Configuration & ConfigWithDocumentation>): DocumentationConfiguration {
+  return resolveDocumentationConfig([documentationConfig(defaultDocumentationConfiguration), ...configurations]);
 }
 
 /**

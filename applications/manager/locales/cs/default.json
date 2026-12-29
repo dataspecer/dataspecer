@@ -2,10 +2,11 @@
   "--lang-name": "Čeština",
   "$datetime": "{{val, datetime(dateStyle: long; timeStyle: short)}}",
   "add-imported": {
+    "backup-version-too-new": "Tento záložní soubor byl vytvořen v novější verzi Dataspeceru a tudíž jej nelze importovat. Zvažte aktualizaci Dataspeceru.",
     "error": "Při importu některých specifikací nastala chyba",
     "error-title": "Import selhal",
     "file-description": "V tomto dialogu můžete obnovit specifikaci ze záložního ZIP souboru.",
-    "file-warning": "Obnovovaná specifikace nesmí v Dataspeceru existovat. Pokud existuje, nejprve ji smažte.",
+    "preserve-ids": "Zachovat původní interní ID",
     "import": "Importovat",
     "success": "Import proběhl v pořádku",
     "tab-file": "Obnovit ze souboru",
@@ -31,14 +32,24 @@
   "changed-relative": "Změněno {{val}}",
   "created-relative": "Vytvořeno {{val}}",
   "close": "Zavřít",
+  "clone-project": {
+    "title": "Klonovat projekt",
+    "clone": "Klonovat",
+    "copy-name": "Kopie {{name}}",
+    "include-history": "Zahrnout historii změn",
+    "success": "Projekt byl naklonován",
+    "error": "Projekt se nepodařilo naklonovat. Zkuste to prosím znovu."
+  },
   "create-new": {
     "description-prefix": "Vytvořit nový balíček/model pod",
     "title": "Vytvořit nový"
   },
   "conceptual editor button": "Upravovat slovníky a aplikační profily",
   "controlled-vocabularies": "Řízené slovníky",
+  "edit-controlled-vocabulary": "Upravit",
   "created": "Vytvořeno {{val, datetime(dateStyle: short)}}",
   "data specification button": "Upravovat datové struktury",
+  "editor popup blocked": "Pro otevření editoru v novém okně povolte vyskakovací okna.",
   "data specification reload": "Znovu načíst datovou specifikaci",
   "dataspecer-packages": "správce projektů",
   "delete-resource": {
@@ -73,6 +84,17 @@
   },
   "format as json": "Formátovat jako JSON",
   "generate application": "Vygenerovat aplikaci",
+  "validation": {
+    "title": "Validovat specifikaci",
+    "loading": "Probíhá kontrola modelů…",
+    "failed": "Validace selhala.",
+    "valid": "Nebyly nalezeny žádné problémy.",
+    "again": "Zkontrolovat znovu",
+    "specification": "Specifikace",
+    "error": "Chyba",
+    "warning": "Varování",
+    "info": "Informace"
+  },
   "history button": "Historie a propagace změn",
   "history button pending evolution": "Historie a propagace změn (čeká na vyřízení)",
   "ID": "ID",
@@ -116,12 +138,15 @@
     "error-title": "Aktualizace selhala",
     "reload": "Aktualizovat a zobrazit změny",
     "reload-apply": "Aktualizovat a aplikovat změny okamžitě",
+    "no-changes": "Slovník byl úspěšně aktualizován, nicméně lokální verze již byla aktuální. Žádné změny tedy nebyly provedeny.",
     "success": "Aktualizace proběhla úspěšně.",
     "title": "Aktualizovat zdroj",
     "url": "URL",
     "urls": "URL adresy (jedna na řádek)",
     "warning": "Chystáte se aktualizovat {{name}} z níže uvedené URL adresy (adres). Pokud aktualizace proběhne úspěšně, obsah bude kompletně přepsán.",
-    "warning-no-name": "Chystáte se aktualizovat tento zdroj z níže uvedené URL adresy (adres). Pokud aktualizace proběhne úspěšně, obsah bude kompletně přepsán."
+    "warning-no-name": "Chystáte se aktualizovat tento zdroj z níže uvedené URL adresy (adres). Pokud aktualizace proběhne úspěšně, obsah bude kompletně přepsán.",
+    "warning-subgraph": "Chystáte se aktualizovat {{name}} z původního zdroje. Změny si můžete před aplikováním prohlédnout, nebo je aplikovat okamžitě.",
+    "warning-subgraph-no-name": "Chystáte se aktualizovat tento zdroj z původního zdroje. Změny si můžete před aplikováním prohlédnout, nebo je aplikovat okamžitě."
   },
   "remove": "Odstranit",
   "modify-tags": {

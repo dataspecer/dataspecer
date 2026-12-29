@@ -5,24 +5,22 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { LanguageStringUndefineable, translateFrom } from "../../helper/LanguageStringComponents";
 import { SlovnikGovCzGlossary } from "../../slovnik.gov.cz/SlovnikGovCzGlossary";
-import { ExternalEntityBadge } from "../../entity-badge";
-import { ExternalEntityWrapped } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import { ExternalSemanticEntity } from "@dataspecer/specification/hierarchical-semantic-aggregator";
 
 export const Item: React.FC<{
-  semanticModelClass: ExternalEntityWrapped<SemanticModelClass>,
+  semanticModelClass: ExternalSemanticEntity<SemanticModelClass>,
   onClick?: () => void,
   onInfo?: () => void,
 }> = ({semanticModelClass, onClick, onInfo}) => {
   const {i18n} = useTranslation();
 
   return <ListItem dense button onClick={onClick}>
-    <LanguageStringUndefineable from={semanticModelClass.aggregatedEntity.description ?? {}}>
+    <LanguageStringUndefineable from={semanticModelClass.description ?? {}}>
       {text =>
         <ListItemText secondary={<Typography variant="body2" color="textSecondary" noWrap title={text}>{text}</Typography>}>
-          <strong>{translateFrom(semanticModelClass.aggregatedEntity.name, i18n.languages)}</strong>
+          <strong>{translateFrom(semanticModelClass.name, i18n.languages)}</strong>
           {" "}
-          <SlovnikGovCzGlossary cimResourceIri={semanticModelClass.aggregatedEntity.id as string} />
-          <ExternalEntityBadge entity={semanticModelClass} />
+          <SlovnikGovCzGlossary cimResourceIri={semanticModelClass.id as string} />
         </ListItemText>
       }
     </LanguageStringUndefineable>

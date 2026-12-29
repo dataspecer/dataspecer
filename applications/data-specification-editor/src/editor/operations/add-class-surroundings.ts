@@ -3,7 +3,7 @@ import { DataPsmClass } from "@dataspecer/core/data-psm/model";
 import { DataPsmCreateAssociationEnd, DataPsmCreateAttribute, DataPsmCreateClass } from "@dataspecer/core/data-psm/operation";
 import { ComplexOperation } from "@dataspecer/federated-observable-store/complex-operation";
 import { FederatedObservableStore } from "@dataspecer/federated-observable-store/federated-observable-store";
-import { SemanticModelAggregator } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import { SemanticModelAggregatorEditor } from "@dataspecer/specification/hierarchical-semantic-aggregator";
 import { TechnicalLabelOperationContext } from "./context/technical-label-operation-context";
 
 /**
@@ -27,7 +27,7 @@ export class AddClassSurroundings implements ComplexOperation {
   private readonly resourcesToAdd: [string, AssociationOrientation][];
   private store!: FederatedObservableStore;
   private context: TechnicalLabelOperationContext | null = null;
-  private semanticStore!: SemanticModelAggregator;
+  private semanticStore!: SemanticModelAggregatorEditor;
 
   /**
    * @param forDataPsmClass
@@ -42,7 +42,7 @@ export class AddClassSurroundings implements ComplexOperation {
     this.store = store;
   }
 
-  setSemanticStore(semanticStore: SemanticModelAggregator) {
+  setSemanticStore(semanticStore: SemanticModelAggregatorEditor) {
     this.semanticStore = semanticStore;
   }
 
@@ -56,7 +56,7 @@ export class AddClassSurroundings implements ComplexOperation {
     // true means that the second end (with index 1) is used - true is more "natural" in the sense of the association
     // todo: There should be no specific difference between an attribute and association.
     for (const [semanticRelationshipId, orientation] of this.resourcesToAdd) {
-      const relationship = this.semanticStore.getLocalEntity(semanticRelationshipId).aggregatedEntity as SemanticModelRelationship;
+      const relationship = this.semanticStore.getLocalEntity(semanticRelationshipId) as SemanticModelRelationship;
       if (isSemanticModelRelationPrimitive(relationship)) {
         console.assert(orientation, `Attribute ${semanticRelationshipId} should not have a reverse orientation.`);
         this.processAttribute(relationship, dataPsmSchema);
@@ -80,7 +80,7 @@ export class AddClassSurroundings implements ComplexOperation {
     orientation: AssociationOrientation, // true if outgoing
     dataPsmSchema: string,
   ) {
-    const targetClass = this.semanticStore.getLocalEntity(association.ends[orientation ? 1 : 0].concept).aggregatedEntity as SemanticModelClass;
+    const targetClass = this.semanticStore.getLocalEntity(association.ends[orientation ? 1 : 0].concept) as SemanticModelClass;
 
     // Data PSM target class
 

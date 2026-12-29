@@ -16,8 +16,10 @@
     },
     "schema": {
       "create-title": "Create data schema",
+      "profile-label": "Application profile for {{name}}",
       "sgov-description": "Uses SGOV as a source ontology and local semantic model to store applied changes.",
-      "sgov-title": "Czech Semantic Government Vocabulary"
+      "sgov-title": "Czech Semantic Government Vocabulary",
+      "snapshot-label": "Snapshot of {{name}}"
     },
     "vocabulary": {
       "create-title": "Create a new vocabulary",
@@ -25,5 +27,18 @@
       "title": "Vocabulary"
     }
   },
-  "start-new-project": "Create new data specification"
+  "start-new-project": "Create new data specification",
+  "ofn": {
+    "title": "OFN vocabularies",
+    "description": "Czech vocabularies published in data.gov.cz using OFN Vocabularies specification.",
+    "choose": "Choose vocabularies",
+    "choose-help": "Select the vocabularies you want to use in your project.",
+    "search": "Search by name, description or IRI",
+    "loading": "Loading…",
+    "empty": "No vocabularies found.",
+    "retry": "Try again",
+    "provenance": "Vocabulary source",
+    "include": "Choose OFN vocabularies",
+    "cleanup-error": "Could not remove the newly created project"
+  }
 }

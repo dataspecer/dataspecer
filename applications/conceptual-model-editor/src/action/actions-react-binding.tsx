@@ -47,7 +47,6 @@ import { addSemanticRelationshipProfileToVisualModelAction } from "./add-relatio
 import {
   EntityToDelete,
   isAttributeOrAttributeProfile,
-  convertToEntitiesToDeleteType,
   findTopLevelGroupInVisualModel,
   getSelections,
   getViewportCenterForClassPlacement,
@@ -91,11 +90,9 @@ import { ShiftAttributeDirection, shiftAttributePositionAction } from "./shift-a
 import { openEditNodeAttributesDialogAction } from "./open-edit-node-attributes-dialog";
 import { openEditAttributeDialogAction } from "./open-edit-attribute-dialog";
 import { openEditAttributeProfileDialogAction } from "./open-edit-attribute-profile-dialog";
-import { findSourceModelOfEntity } from "../service/model-service";
 import { isInMemorySemanticModel } from "../dataspecer/semantic-model";
 import { isSemanticModelAttribute, isSemanticModelRelationship } from "@dataspecer/core-v2/semantic-model/concepts";
 import { isSemanticModelAttributeProfile } from "../dataspecer/semantic-model";
-import { createCmeModelOperationExecutor } from "../dataspecer/cme-model/cme-model-operation-executor";
 import { createVisualEdgeEndpointDuplicateAction } from "./create-visual-edge-endpoint-duplicate";
 import { removeFromVisualModelByVisualAction } from "./remove-from-visual-model-by-visual";
 import { removeFromVisualModelByRepresentedAction } from "./remove-from-visual-model-by-represented";
@@ -133,14 +130,9 @@ import {
   addVisualDiagramNodeForExistingModelToVisualModelAction,
 } from "./create-visual-diagram-node-for-existing-model";
 import { putVisualDiagramNodeContentToVisualModelAction } from "./put-visual-diagram-node-content-to-visual-model";
-import {
-  addSemanticClassSurroundingsOperation,
-  createCmeOperationExecutor,
-  releaseSemanticClassSurroundingsOperation,
-} from "../operation";
-import { cmeOperationExecutorRegistry } from "../operation/operation-registry";
-import { createNewEntityIdentifier } from "./utilities/create-new-entity-identifier";
+import { cmeOperations } from "../operation";
 import { openProfileModelDialogAction } from "./open-profile-model-dialog";
+import { reportFailure } from "./utilities/report-failure";
 
 const LOG = createLogger(import.meta.url);
 
@@ -557,17 +549,6 @@ export const ActionsContextProvider = (props: {
   );
 };
 
-let prevOptions: Options | null = null;
-let prevDialogs: DialogApiContextType | null = null;
-let prevClasses: ClassesContext | null = null;
-let prevUseClasses: ClassesContext | null = null;
-let prevNotifications: UseNotificationServiceWriterType | null = null;
-let prevUseGraph: UseModelGraphContextType | null = null;
-let prevDiagram: UseDiagramType | null = null;
-let prevLayoutConfiguration: LayoutConfigurationContextType | null = null;
-let prevQueryParamsContext: QueryParamsContextType | null = null;
-let prevDialogTracker: DialogSemanticTracker | null = null;
-
 function createActionsContext(
   options: Options | null,
   dialogs: DialogApiContextType | null,
@@ -596,7 +577,6 @@ function createActionsContext(
 
   // For now we create derived state here, till is is available as a context.
 
-  const cmeExecutor = createCmeModelOperationExecutor(classes.semanticModels);
   const labelResolver = createLabelResolver(
     configuration().prefixes, [options.language]);
 
@@ -606,7 +586,7 @@ function createActionsContext(
     withVisualModel(notifications, useGraph, (visualModel) => {
       const position = getViewportCenterForClassPlacement(diagram);
       openCreateProfileDialogAction(
-        cmeExecutor, options, dialogs, notifications, classes, useGraph,
+        useGraph.executor(), options, dialogs, notifications, classes, useGraph,
         visualModel, diagram, position, identifier, dialogTracker,
         labelResolver, availableVocabularies);
     });
@@ -625,14 +605,27 @@ function createActionsContext(
   ) => {
     withVisualModel(notifications, useGraph, (visualModel) => {
       openCreateConnectionDialogAction(
-        cmeExecutor, options, dialogs, notifications,
+        useGraph.executor(), options, dialogs, notifications,
         useGraph, classes, visualModel, semanticSource, semanticTarget,
         visualSource, visualTarget);
     });
   };
 
   const deleteVisualElements = (identifiers: string[]) => {
-    const entitiesToDelete = convertToEntitiesToDeleteType(notifications, classes.semanticModels, identifiers);
+    const entitiesToDelete: EntityToDelete[] = [];
+    for (const identifier of identifiers) {
+      const sourceModel = classes.sourceModelOfEntityMap.get(identifier);
+      if (sourceModel === undefined) {
+        if (notifications !== null) {
+          notifications.error("Entity doesn't have source semantic model.");
+        }
+        continue;
+      }
+      entitiesToDelete.push({
+        identifier: identifier,
+        sourceModel: sourceModel
+      });
+    }
     deleteFromSemanticModels(entitiesToDelete);
   };
 
@@ -716,7 +709,7 @@ function createActionsContext(
   ) => {
     withVisualModel(notifications, useGraph, (visualModel) => {
       openCreateAttributeForEntityDialogAction(
-        cmeExecutor, options, dialogs, classes, useGraph, notifications,
+        useGraph.executor(), options, dialogs, classes, useGraph, notifications,
         visualModel, classIdentifier, onConfirmCallback, labelResolver);
     });
   };
@@ -730,7 +723,7 @@ function createActionsContext(
   const openEditSemanticModelDialog = (identifier: string) => {
     withVisualModel(notifications, useGraph, (visualModel) => {
       openEditSemanticModelDialogAction(
-        cmeExecutor, options, dialogs, classes, visualModel, identifier);
+        useGraph.executor(), notifications, options, dialogs, classes, visualModel, identifier);
     });
   };
 
@@ -745,7 +738,7 @@ function createActionsContext(
   const openModifyDialog = (identifier: string) => {
     withVisualModel(notifications, useGraph, (visualModel) => {
       openModifyDialogAction(
-        cmeExecutor, options, dialogs, notifications, classes, useGraph,
+        options, dialogs, notifications, classes, useGraph,
         visualModel, identifier, dialogTracker, labelResolver,
         availableVocabularies);
     });
@@ -754,9 +747,9 @@ function createActionsContext(
   const openCreateClassDialog = (model: string) => {
     const visualModel = useGraph.getActiveVisualModel();
     const modelInstance = classes.semanticModels.get(model);
-    if (modelInstance === null || modelInstance instanceof InMemorySemanticModel) {
+    if (modelInstance === null || (modelInstance !== undefined && isInMemorySemanticModel(modelInstance))) {
       openCreateClassDialogAction(
-        cmeExecutor, options, dialogs, classes, useGraph, notifications, visualModel,
+        useGraph.executor(), options, dialogs, classes, useGraph, notifications, visualModel,
         diagram, modelInstance, null, null, dialogTracker, labelResolver);
     } else {
       notifications.error("Can not add to given model.");
@@ -766,9 +759,9 @@ function createActionsContext(
   const openCreateAssociationDialog = (model: string) => {
     const visualModel = useGraph.getActiveVisualModel();
     const modelInstance = classes.semanticModels.get(model);
-    if (modelInstance === null || modelInstance instanceof InMemorySemanticModel) {
+    if (modelInstance === null || (modelInstance !== undefined && isInMemorySemanticModel(modelInstance))) {
       openCreateAssociationDialogAction(
-        cmeExecutor, options, dialogs, classes, notifications, visualModel,
+        useGraph.executor(), options, dialogs, classes, notifications, visualModel,
         modelInstance, dialogTracker, labelResolver);
     } else {
       notifications.error("Can not add to given model.");
@@ -778,9 +771,9 @@ function createActionsContext(
   const openCreateAttributeDialogForModel = (model: string) => {
     const visualModel = useGraph.getActiveVisualModel();
     const modelInstance = classes.semanticModels.get(model);
-    if (modelInstance === null || modelInstance instanceof InMemorySemanticModel) {
+    if (modelInstance === null || (modelInstance !== undefined && isInMemorySemanticModel(modelInstance))) {
       openCreateAttributeDialogAction(
-        cmeExecutor, options, dialogs, classes, useGraph, notifications,
+        useGraph.executor(), options, dialogs, classes, useGraph, notifications,
         visualModel, modelInstance, labelResolver);
     } else {
       notifications.error("Can not add to given model.");
@@ -832,7 +825,7 @@ function createActionsContext(
     identifier: string,
   ): void => {
     withVisualModel(notifications, useGraph, (visualModel) => {
-      addSemanticGeneralizationToVisualModelAction(
+      void addSemanticGeneralizationToVisualModelAction(
         notifications, useGraph, visualModel, identifier, model);
     });
   }
@@ -1114,38 +1107,30 @@ function createActionsContext(
   const addSemanticClassSurroundings = async (
     semanticModel: ModelDsIdentifier, entity: EntityDsIdentifier,
   ) => {
-    const executor = createCmeOperationExecutor(
-      cmeOperationExecutorRegistry, classes.semanticModelsList,
-      classes.visualModelsList, createNewEntityIdentifier);
-    const result = await executor.execute(addSemanticClassSurroundingsOperation({
+    const executor = useGraph.executor();
+    const result = await executor.execute(cmeOperations.addSemanticClassSurroundings.create(
+      executor.createContext, {
       semanticModel,
       entity,
     }));
-    if (result.exception !== undefined) {
-      LOG.error("Can not add class surroundings.", result.exception);
-    }
+    reportFailure(notifications, result, "Can not add class surroundings.");
   }
 
   const releaseSemanticClassSurroundings = async (
     semanticModel: ModelDsIdentifier, entity: EntityDsIdentifier,
   ) => {
-    const executor = createCmeOperationExecutor(
-      cmeOperationExecutorRegistry, [...classes.semanticModels.values()],
-      classes.visualModelsList, createNewEntityIdentifier);
-    const result = await executor.execute(releaseSemanticClassSurroundingsOperation({
+    const executor = useGraph.executor();
+    const result = await executor.execute(cmeOperations.releaseSemanticClassSurroundings.create(
+      executor.createContext, {
       semanticModel,
       entity,
     }));
-    if (result.exception !== undefined) {
-      LOG.error("Can not release class surroundings.", result.exception);
-    }
+    reportFailure(notifications, result, "Can not release class surroundings.");
   }
 
   const openProfileModelDialog = async (model: ModelDsIdentifier) => {
     withVisualModel(notifications, useGraph, (visualModel) => {
-      const executor = createCmeOperationExecutor(
-        cmeOperationExecutorRegistry, [...classes.semanticModels.values()],
-        classes.visualModelsList, createNewEntityIdentifier);
+      const executor = useGraph.executor();
       openProfileModelDialogAction(
         executor, options, dialogs, notifications, classes,
         visualModel, model);
@@ -1328,7 +1313,7 @@ function createActionsContext(
     onCanvasOpenCreateClassDialog: (nodeIdentifier, positionToPlaceClassOn) => {
       withVisualModel(notifications, useGraph, (visualModel) => {
         openCreateClassDialogWithModelDerivedFromClassAction(
-          cmeExecutor, notifications, useGraph, dialogs, classes, options,
+          useGraph.executor(), notifications, useGraph, dialogs, classes, options,
           diagram, visualModel, nodeIdentifier, positionToPlaceClassOn, null,
           dialogTracker, labelResolver);
       });
@@ -1337,7 +1322,7 @@ function createActionsContext(
     onCanvasOpenCreateClassDialogWithAssociation: (nodeIdentifier, positionToPlaceClassOn, isCreatedClassTarget) => {
       withVisualModel(notifications, useGraph, (visualModel) => {
         openCreateClassDialogAndCreateAssociationAction(
-          cmeExecutor, notifications, dialogs, classes, options, useGraph,
+          useGraph.executor(), notifications, dialogs, classes, options, useGraph,
           diagram, visualModel, nodeIdentifier, isCreatedClassTarget,
           positionToPlaceClassOn, dialogTracker, labelResolver);
       });
@@ -1346,7 +1331,7 @@ function createActionsContext(
     onCanvasOpenCreateClassDialogWithGeneralization: (nodeIdentifier, positionToPlaceClassOn, isCreatedClassParent) => {
       withVisualModel(notifications, useGraph, (visualModel) => {
         openCreateClassDialogAndCreateGeneralizationAction(
-          cmeExecutor, notifications, dialogs, classes, options, useGraph, diagram,
+          useGraph.executor(), notifications, dialogs, classes, options, useGraph, diagram,
           visualModel, nodeIdentifier, isCreatedClassParent, positionToPlaceClassOn,
           dialogTracker, labelResolver);
       });
@@ -1361,7 +1346,7 @@ function createActionsContext(
       const { nodeSelection, edgeSelection } = getSelections(diagram, true, false);
       withVisualModel(notifications, useGraph, (visualModel) => {
         createDefaultProfilesAction(
-          cmeExecutor, notifications, useGraph, diagram, options, classes,
+          useGraph.executor(), notifications, useGraph, diagram, options, classes,
           visualModel, nodeSelection, edgeSelection, true, dialogTracker,
           labelResolver, availableVocabularies);
       });
@@ -1385,8 +1370,9 @@ function createActionsContext(
 
     onEditEntityItem: (identifier: string) => {
       withVisualModel(notifications, useGraph, (visualModel) => {
-        const model = findSourceModelOfEntity(identifier, classes.semanticModels);
-        if (model === null) {
+        const modelId = classes.sourceModelOfEntityMap.get(identifier);
+        const model = modelId === undefined ? undefined : classes.semanticModels.get(modelId);
+        if (model === undefined) {
           notifications.error("Given attribute does not have source model.");
           return;
         }
@@ -1398,20 +1384,20 @@ function createActionsContext(
 
         if (isSemanticModelAttribute(entity)) {
           openEditAttributeDialogAction(
-            cmeExecutor, options, dialogs, classes, useGraph,
+            useGraph.executor(), notifications, options, dialogs, classes, useGraph,
             visualModel, model, entity, labelResolver);
         } else if (isSemanticModelAttributeProfile(entity)) {
           openEditAttributeProfileDialogAction(
-            cmeExecutor, options, dialogs, classes, useGraph,
+            useGraph.executor(), notifications, options, dialogs, classes, useGraph,
             visualModel, model, entity, labelResolver);
         } else if (isSemanticModelRelationship(entity)) {
           openEditAssociationDialogAction(
-            cmeExecutor, options, dialogs, classes,
+            useGraph.executor(), notifications, options, dialogs, classes,
             visualModel, model, entity, dialogTracker, labelResolver);
         } else if (isSemanticModelRelationshipProfile(entity)) {
           openEditAssociationProfileDialogAction(
-            cmeExecutor, options, dialogs, classes, useGraph,
-            visualModel, model, entity, dialogTracker, labelResolver);
+            useGraph.executor(), notifications, options, dialogs, classes,
+            useGraph, visualModel, model, entity, dialogTracker, labelResolver);
         } else {
           notifications.error("Can not edit given item.");
         }

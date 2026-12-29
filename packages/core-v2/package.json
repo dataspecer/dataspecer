@@ -11,15 +11,13 @@
   },
   "exports": {
     ".": "./lib/entity-model/index.js",
-    "./configuration-model": "./lib/configuration-model/index.js",
-    "./configuration-model/utils": "./lib/configuration-model/utils/index.js",
     "./entity-model": "./lib/entity-model/index.js",
-    "./hierarchical-semantic-aggregator": "./lib/hierarchical-semantic-aggregator/index.js",
     "./model/known-models": "./lib/model/known-models.js",
     "./project": "./lib/project/index.js",
     "./semantic-model": "./lib/semantic-model/index.js",
     "./semantic-model/aggregator": "./lib/semantic-model/aggregator/index.js",
     "./semantic-model/concepts": "./lib/semantic-model/concepts/index.js",
+    "./semantic-model/rdfs": "./lib/semantic-model/rdfs-adapter.js",
     "./semantic-model/simplified": "./lib/semantic-model/simplified/index.js",
     "./semantic-model/lightweight-owl": "./lib/semantic-model/lightweight-owl/index.js",
     "./semantic-model/merge/merger": "./lib/semantic-model/merge/merger/index.js",
@@ -33,23 +31,19 @@
     "./semantic-model/usage/concepts": "./lib/semantic-model/usage/concepts/index.js",
     "./semantic-model/usage/operations": "./lib/semantic-model/usage/operations/index.js",
     "./semantic-model/utils": "./lib/semantic-model/utils/index.js",
-    "./simplified-semantic-model": "./lib/simplified-semantic-model/index.js",
     "./utils/language": "./lib/utils/language.js",
-    "./semantic-model/v1-adapters": "./lib/semantic-model/v1-adapters/index.js"
+    "./semantic-model/cim-adapter": "./lib/semantic-model/cim-adapter/index.js"
   },
   "dependencies": {
     "@dataspecer/controlled-vocabulary-model": "*",
     "@dataspecer/core": "*",
-    "@dataspecer/rdfs-adapter": "*",
-    "@dataspecer/sgov-adapter": "*",
     "@dataspecer/utilities": "*",
     "@dataspecer/visual-model": "*",
-    "uuid": "^14.0.2"
+    "uuid": "^14.0.3"
   },
   "devDependencies": {
-    "@types/n3": "~1.26.4",
-    "@types/node": "^26.6.4",
-    "typescript": "^7.0.2",
-    "vitest": "^5.0.3"
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }

@@ -2,10 +2,11 @@
   "--lang-name": "English",
   "$datetime": "{{val, datetime(dateStyle: long; timeStyle: short)}}",
   "add-imported": {
+    "backup-version-too-new": "This backup file was generated with a newer version of Dataspecer and thus cannot be imported. Consider updating your Dataspecer.",
     "error": "An error occurred while importing some specifications",
     "error-title": "Import failed",
     "file-description": "Use this dialog to drop a Dataspecer ZIP archive.",
-    "file-warning": "The restored specification must not already exist. If it does, delete it first.",
+    "preserve-ids": "Preserve the original internal IDs",
     "import": "Import",
     "success": "Import was successful",
     "tab-file": "Restore archive",
@@ -31,14 +32,24 @@
   "changed-relative": "Changed {{val}}",
   "created-relative": "Created {{val}}",
   "close": "Close",
+  "clone-project": {
+    "title": "Clone project",
+    "clone": "Clone",
+    "copy-name": "Copy of {{name}}",
+    "include-history": "Include operation history",
+    "success": "Project cloned",
+    "error": "Could not clone the project. Please try again."
+  },
   "create-new": {
     "description-prefix": "Create a new dataspec under",
     "title": "Create new"
   },
   "conceptual editor button": "Edit vocabularies and application profiles",
   "controlled-vocabularies": "Controlled vocabularies",
+  "edit-controlled-vocabulary": "Edit",
   "created": "Created on {{val, datetime(dateStyle: short)}}",
   "data specification button": "Edit data structures",
+  "editor popup blocked": "Allow pop-ups to open the editor in a new window.",
   "data specification reload": "Reload data specification",
   "dataspecer-packages": "packages",
   "delete-resource": {
@@ -73,6 +84,17 @@
   },
   "format as json": "Format as json",
   "generate application": "Generate the application",
+  "validation": {
+    "title": "Validate specification",
+    "loading": "Checking models…",
+    "failed": "Validation failed.",
+    "valid": "No problems found.",
+    "again": "Check again",
+    "specification": "Specification",
+    "error": "Error",
+    "warning": "Warning",
+    "info": "Information"
+  },
   "history button": "History and change propagation",
   "history button pending evolution": "History and change propagation (pending evolution)",
   "ID": "ID",
@@ -116,12 +138,15 @@
     "error-title": "Reload failed",
     "reload": "Reload and view changes",
     "reload-apply": "Reload and apply changes immediately",
+    "no-changes": "The resource was successfully reloaded, however the local version was already up to date. Therefore no changes were made.",
     "success": "Reload was successful.",
     "title": "Reload resource",
     "url": "URL",
     "urls": "URLs (one per line)",
     "warning": "You are about to reload {{name}} from the URL(s) below. If the reload is successful, its content will be completely overwritten.",
-    "warning-no-name": "You are about to reload this resource from the URL(s) below. If the reload is successful, its content will be completely overwritten."
+    "warning-no-name": "You are about to reload this resource from the URL(s) below. If the reload is successful, its content will be completely overwritten.",
+    "warning-subgraph": "You are about to reload {{name}} from its original source. You can review the changes before applying them, or apply them immediately.",
+    "warning-subgraph-no-name": "You are about to reload this resource from its original source. You can review the changes before applying them, or apply them immediately."
   },
   "remove": "Remove",
   "modify-tags": {

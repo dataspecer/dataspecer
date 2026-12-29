@@ -1,18 +1,20 @@
 import { isSemanticModelClass, isSemanticModelGeneralization, isSemanticModelRelationship } from '@dataspecer/core-v2/semantic-model/concepts';
-// @ts-ignore
 import { Entity, InMemoryEntityModel } from "@dataspecer/core-v2/entity-model";
 import { SemanticModelAggregator } from "@dataspecer/core-v2/semantic-model/aggregator";
 import { LanguageString, SemanticModelClass, SemanticModelEntity, SemanticModelRelationship } from "@dataspecer/core-v2/semantic-model/concepts";
 import { ControlledVocabularyAssignment, Qualifier, isControlledVocabularyAssignment, isSemanticModelClassProfile, isSemanticModelRelationshipProfile, SemanticModelClassProfile, SemanticModelRelationshipProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
 import { ControlledVocabulary, isControlledVocabulary } from "@dataspecer/controlled-vocabulary-model";
 import { getTranslation } from "@dataspecer/core-v2/utils/language";
-import { createHandlebarsAdapter, HandlebarsAdapter } from "@dataspecer/handlebars-adapter";
+import { createHandlebarsAdapter } from "@dataspecer/handlebars-adapter";
 import { StructureModel } from '@dataspecer/generators/structure-model/model/structure-model';
+import { htmlBeautify } from "./js-beautify.ts";
+import { getView, type PackageContext } from "../views/views.ts";
+import type { DocumentationConfiguration } from "../configuration.ts";
 
-export interface DocumentationGeneratorConfiguration {
+export interface DocumentationGeneratorConfiguration extends DocumentationConfiguration {
+  /** Handlebars source of the entry template, usually the resolved "specification" partial. */
   template: string;
   language: string;
-  partials: Record<string, string>;
 }
 
 /**
@@ -63,6 +65,7 @@ function getLastChunkFromIri(iri: string | null | undefined): string | null {
 interface ModelDescription {
   isPrimary: boolean;
   documentationUrl: string | null;
+  preferDocumentationUrl?: boolean;
   entities: Record<string, SemanticModelEntity>;
   baseIri: string | null;
 }
@@ -106,12 +109,12 @@ export type DocumentationGeneratorInputModel = {
   // Data specification vocabulary in JSON with JSON-LD context
   dsv: object,
   prefixMap: Record<string, string>,
+  v1Context?: PackageContext,
 };
 
 export async function generateDocumentation(
   inputModel: DocumentationGeneratorInputModel,
   configuration: DocumentationGeneratorConfiguration,
-  addData?: (adapter: HandlebarsAdapter) => object,
 ): Promise<string> {
   const localPrefixMap = {...PREFIX_MAP, ...inputModel.prefixMap};
 
@@ -248,13 +251,14 @@ export async function generateDocumentation(
 
   const locallyDefinedSemanticEntityByTags = Object.groupBy(sortedSemanticModel, entity => (entity as SemanticModelClassProfile)?.tags?.[0] || "default");
 
-  // Reversed view of derived controlled vocabulary usages 
-  // For each qualifier, one entry per property listing all controlled vocabularies connected to this property
-  // The property domains and controlled vocabularies are grouped by the property
+  // Reversed view of derived controlled vocabulary usages
+  // For each qualifier, one entry per property and range, listing all controlled vocabularies connected to them.
+  // Property profiles of the same profiled properties are grouped by the property.
   type ControlledVocabularyUsage = {
-    // The first relationship of the row, used for the name and link of the property.
+    // The first relationship of the row.
     property: RelationshipLike;
-    domains: string[];
+    // Each domain with its relationship, which is the one documenting the property for that domain.
+    domains: { id: string; property: RelationshipLike }[];
     range: string;
     vocabularies: ControlledVocabularyAssignment[];
   };
@@ -264,8 +268,11 @@ export async function generateDocumentation(
       continue;
     }
     const assignments = (entity as RelationshipLike & {derivedControlledVocabularies?: ControlledVocabularyAssignment[]}).derivedControlledVocabularies;
-    const aggregated = (entity as WithAggregation).aggregation ?? entity;
-    const propertyKey = (aggregated as RelationshipLike).ends?.[1]?.iri || getLabel(aggregated, configuration.language) || entity.id;
+    const aggregated = ((entity as WithAggregation).aggregation ?? entity) as RelationshipLike;
+    const end = aggregated.ends?.[1] as (RelationshipLike["ends"][number] & {conceptIris?: string[]}) | undefined;
+    const label = getLabel(aggregated, configuration.language);
+    // A property that profiles nothing is identified by itself.
+    const propertyKey = end?.conceptIris?.length ? [...end.conceptIris].sort() : end?.iri || label || entity.id;
     const domain = entity.ends[0]?.concept;
     const range = entity.ends[1]?.concept;
     for (const assignment of assignments ?? []) {
@@ -274,8 +281,8 @@ export async function generateDocumentation(
       const key = JSON.stringify([propertyKey, range]);
       const row = rows.get(key) ?? {property: entity, domains: [], range, vocabularies: []};
       rows.set(key, row);
-      if (domain && !row.domains.includes(domain)) {
-        row.domains.push(domain);
+      if (domain && !row.domains.some(item => item.id === domain)) {
+        row.domains.push({id: domain, property: entity});
       }
       // The same vocabulary can be assigned through more relationships or class profiles.
       if (!row.vocabularies.some(item => item.vocabulary === assignment.vocabulary)) {
@@ -283,8 +290,15 @@ export async function generateDocumentation(
       }
     }
   }
+  const getDomainLabel = (id: string): string => {
+    const concept = semanticModel[id] as (ClassLike & WithAggregation) | undefined;
+    return (concept ? getLabel(concept.aggregation ?? concept, configuration.language) : null) ?? id;
+  };
   const controlledVocabularyUsagesByQualifier: Record<string, ControlledVocabularyUsage[]> = {};
   for (const [qualifier, rows] of usageRowsByQualifier) {
+    for (const row of rows.values()) {
+      row.domains.sort((a, b) => getDomainLabel(a.id).localeCompare(getDomainLabel(b.id)));
+    }
     controlledVocabularyUsagesByQualifier[qualifier] = [...rows.values()];
   }
 
@@ -338,8 +352,9 @@ export async function generateDocumentation(
   const handlebarsAdapter = createHandlebarsAdapter();
 
   const data = {
-    ...(addData?.(handlebarsAdapter)),
+    ...(inputModel.v1Context ? getView(inputModel.v1Context, handlebarsAdapter) : {}),
     label: inputModel.label,
+    options: configuration.options,
     locallyDefinedSemanticEntity: sortedSemanticModel,
     locallyDefinedSemanticEntityByTags,
 
@@ -407,6 +422,26 @@ export async function generateDocumentation(
     return iri;
   };
 
+  /**
+   * Finds an entity by its id, or by the given alternative match.
+   * The id takes precedence across all models: an imported entity can be identified by its IRI,
+   * which the profile of it can share, and the profile must not resolve to itself.
+   */
+  function findEntity(id: string, alternativeMatch: (entity: SemanticModelEntity) => boolean): { model: ModelDescription, entity: SemanticModelEntity } | null {
+    for (const model of models) {
+      if (Object.hasOwn(model.entities, id)) {
+        return { model, entity: model.entities[id]! };
+      }
+    }
+    for (const model of models) {
+      const entity = Object.values(model.entities).find(alternativeMatch);
+      if (entity) {
+        return { model, entity };
+      }
+    }
+    return null;
+  }
+
   data['semanticEntity'] =  function(input: string, options: Handlebars.HelperOptions) {
     // todo #1261
     if (input === "https://ofn.gov.cz/zdroj/základní-datové-typy/2020-07-01/text") {
@@ -421,20 +456,8 @@ export async function generateDocumentation(
       return options.fn(text);
     }
 
-    let entity: SemanticModelEntity | null = null;
-    for (const model of models) {
-      if (Object.hasOwn(model.entities, input)) {
-        entity = model.entities[input]!;
-        break;
-      }
-      const entityByIri = Object.values(model.entities).find(entity => entity.iri === input);
-      if (entityByIri) {
-        entity = entityByIri;
-        break;
-      }
-    }
-
-    return entity ? options.fn(entity) : options.inverse(input);
+    const found = findEntity(input, entity => entity.iri === input);
+    return found ? options.fn(found.entity) : options.inverse(input);
   };
 
   function getExternalDocumentationUrl(entity: SemanticModelEntity): string | null {
@@ -481,36 +504,25 @@ export async function generateDocumentation(
       return "https://ofn.gov.cz/základní-datové-typy/2020-07-01/#text";
     }
 
-    let inModel: ModelDescription | null = null;
-    for (const model of models) {
-      if (Object.hasOwn(model.entities, entityId)) {
-        inModel = model;
-        break;
-      }
-      // Hotfix because AP usage links to IRI not to ID
-      // todo inspect
-      const entity = Object.values(model.entities).find(entity => entity.iri === entityId ||
-        ((isSemanticModelRelationship(entity) || isSemanticModelRelationshipProfile(entity)) && entity.ends.some(end => end.iri === entityId))
-      );
-      if (entity) {
-        inModel = model;
-        entityId = entity.id;
-        break;
-      }
-    }
-    const entity = inModel?.entities[entityId];
+    // Hotfix because AP usage links to IRI not to ID
+    // todo inspect
+    const found = findEntity(entityId, entity => entity.iri === entityId ||
+      ((isSemanticModelRelationship(entity) || isSemanticModelRelationshipProfile(entity)) && entity.ends.some(end => end.iri === entityId))
+    );
 
-    if (inModel && entity) {
+    if (found) {
+      const { model: inModel, entity } = found;
+      entityId = entity.id;
       if (inModel.isPrimary) {
         return "#" + getAnchorForLocalEntity(entity);
       } else {
         let externalDocumentationUrl = getExternalDocumentationUrl(entity);
         const isRelative = externalDocumentationUrl?.startsWith("#");
 
-        if (externalDocumentationUrl && !isRelative) {
+        if (externalDocumentationUrl && !isRelative && !inModel.preferDocumentationUrl) {
           return externalDocumentationUrl;
         }
-        if (inModel.documentationUrl) {
+        if (inModel.documentationUrl !== null) {
           const anchor = getAnchorForLocalEntity(entity);
           return inModel.documentationUrl + "#" + anchor;
         } else {
@@ -627,5 +639,13 @@ export async function generateDocumentation(
   };
 
   const result = await handlebarsAdapter.render(configuration.template, data, configuration.partials);
-  return result;
+  return htmlBeautify(result.trim(), {
+    indent_size: 2,
+    indent_inner_html: true,
+    preserve_newlines: false,
+    extra_liners: [],
+    indent_handlebars: false,
+    templating: ["none"],
+    content_unformatted: ["pre", "textarea", "code", "script", "style"],
+  });
 }

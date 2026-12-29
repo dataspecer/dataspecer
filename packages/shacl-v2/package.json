@@ -13,17 +13,18 @@
     ".": "./lib/index.js"
   },
   "dependencies": {
+    "@dataspecer/core": "*",
     "@dataspecer/core-v2": "*",
     "@dataspecer/data-specification-vocabulary": "*",
     "@dataspecer/lightweight-owl": "*",
     "@dataspecer/profile-model": "*",
     "@dataspecer/rdf-adapter": "*",
     "@dataspecer/semantic-model": "*",
-    "n3": "^2.13.7"
+    "n3": "^2.13.12"
   },
   "devDependencies": {
-    "@types/n3": "^1.26.4",
-    "typescript": "^7.0.2",
-    "vitest": "^5.0.3"
+    "@types/n3": "^1.26.6",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }

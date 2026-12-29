@@ -1,8 +1,10 @@
+import { isRdfsSnapshot } from "@dataspecer/rdfs/semantic-model";
+import { isCachedSubgraph } from "@dataspecer/core-v2/semantic-model/concepts";
 import { TagBadge, TagName } from "@/components/tag";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { API_SPECIFICATION_MODEL, APPLICATION_GRAPH, LOCAL_PACKAGE, LOCAL_SEMANTIC_MODEL, VISUAL_MODEL, RDFS_MODEL, V1 } from "@dataspecer/core-v2/model/known-models";
+import { API_SPECIFICATION_MODEL, APPLICATION_GRAPH, CONTROLLED_VOCABULARY_MODEL, LOCAL_PACKAGE, VISUAL_MODEL, V1 } from "@dataspecer/core-v2/model/known-models";
 import { LanguageString } from "@dataspecer/core/core/core-resource";
-import { BookOpen, ChevronDown, ChevronRight, CircuitBoard, CloudDownload, Code, EllipsisVertical, FileText, Folder, FolderDown, History, Import, NotepadTextDashed, Pencil, Plus, RotateCw, Search, Shapes, Sparkles, Tag, Tags, Trash2, WandSparkles } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, CircuitBoard, ClipboardCheck, CloudDownload, Code, Copy, EllipsisVertical, FileText, Folder, FolderDown, History, Import, NotepadTextDashed, Pencil, Plus, RotateCw, Search, Shapes, Tag, Tags, Trash2, WandSparkles } from "lucide-react";
 import { useCallback, useContext, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "next-themes";
@@ -14,24 +16,25 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Skeleton } from "./components/ui/skeleton";
 import { Input } from "./components/ui/input";
 import { CreateNew } from "./dialog/create-new";
+import { CloneProjectDialog } from "./dialog/clone-project";
 import { DeleteResource } from "./dialog/delete-resource";
 import { ProjectWizard } from "./dialog/project-wizard/project-wizard";
 import { RenameResourceDialog } from "./dialog/rename-resource";
 import { ResourceDetail } from "./dialog/resource-detail";
 import { useToggle } from "./hooks/use-toggle";
-import { getHistoryLink, ModelIcon, modelTypeToName } from "./known-models";
+import { getControlledVocabularyManagerLink, getHistoryLink, ModelIcon, modelTypeToName } from "./known-models";
 import { useBetterModal } from "./lib/better-modal";
-import { ResourcesContext, ensurePackageWorksForDSE, modifyUserMetadata, requestLoadPackage } from "./package";
+import { LOCAL_ROOT_IRI, ResourcesContext, ensurePackageWorksForDSE, modifyUserMetadata, requestLoadPackage } from "./package";
 import { ModifyDocumentationTemplate } from "./dialog/modify-documentation-template";
 import React from "react";
 import { SortModelsContext } from "./components/sort-models";
 import { ModifyRawDialog } from "./dialog/modify-raw";
-import { Autolayout } from "./dialog/autolayout";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 import { ReloadResource } from "./dialog/reload-resource";
 import { AddImported } from "./dialog/add-imported";
 import { stopPropagation } from "./utils/events";
 import { ModifyTagsDialog } from "./dialog/modify-tags";
+import { ValidationDialog } from "./dialog/validation";
 
 export function lng(text: LanguageString | undefined): string | undefined {
   return text?.["cs"] ?? text?.["en"];
@@ -90,7 +93,7 @@ const Row = React.memo(({ iri, parentIri, onTagSelect }: { iri: string, parentIr
     <div className="flex items-center space-x-4 hover:bg-accent">
       {resource.types.includes(LOCAL_PACKAGE) ? <div className="flex"><button className="cursor-pointer" onClick={stopPropagation(() => isOpen ? setIsOpen(false) : open())}>
         {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-      </button><Folder className="text-gray-400 ml-1" /></div> : <div><ModelIcon type={resource.types} /></div>}
+      </button><Folder className="text-gray-400 ml-1" /></div> : <div><ModelIcon type={resource.types} source={resource.userMetadata?.source} /></div>}
 
       <div className="grow min-w-0">
         <div className="font-medium">
@@ -134,6 +137,7 @@ const Row = React.memo(({ iri, parentIri, onTagSelect }: { iri: string, parentIr
       }}>{t("open")}</Button>}
       {resource.types.includes(VISUAL_MODEL) && <Button asChild variant={"ghost"} onClick={stopPropagation()}><a href={import.meta.env.VITE_CME + "/diagram?package-id=" + encodeURIComponent(parentIri ?? "") + "&view-id=" + encodeURIComponent(iri)}>{t("open")}</a></Button>}
       {resource.types.includes(API_SPECIFICATION_MODEL) && <Button asChild variant={"ghost"} onClick={stopPropagation()}><a href={import.meta.env.VITE_API_SPECIFICATION_APPLICATION + "?package-iri=" + encodeURIComponent(parentIri ?? "") + "&model-iri=" + encodeURIComponent(iri)}>{t("open")}</a></Button>}
+      {resource.types.includes(CONTROLLED_VOCABULARY_MODEL) && parentIri && <Button asChild variant={"ghost"} onClick={stopPropagation()}><a href={getControlledVocabularyManagerLink(parentIri, "edit/" + encodeURIComponent(iri), i18n.language, theme ?? "system")}>{t("edit-controlled-vocabulary")}</a></Button>}
 
       {resource.types.includes(LOCAL_PACKAGE) && (resource.userMetadata as any)?.importedFromUrl &&
         <Tooltip>
@@ -150,7 +154,7 @@ const Row = React.memo(({ iri, parentIri, onTagSelect }: { iri: string, parentIr
         </Tooltip>
       }
 
-      {resource.types.includes(RDFS_MODEL) &&
+      {(isRdfsSnapshot(resource.userMetadata?.source) || isCachedSubgraph(resource.userMetadata?.source)) &&
         <Tooltip>
           <TooltipTrigger>
             <Button asChild variant="ghost" size="icon" className="shrink-0" onClick={stopPropagation(() => openModal(ReloadResource, { id: iri, parentId: parentIri ?? "" }))}>
@@ -204,6 +208,18 @@ const Row = React.memo(({ iri, parentIri, onTagSelect }: { iri: string, parentIr
         </Tooltip>
       }
 
+      {parentIri === LOCAL_ROOT_IRI && resource.types.includes(LOCAL_PACKAGE) &&
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon" className="shrink-0" aria-label={t("validation.title")}
+              onClick={stopPropagation(() => openModal(ValidationDialog, { iri }))}>
+              <ClipboardCheck className="h-4 w-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{t("validation.title")}</TooltipContent>
+        </Tooltip>
+      }
+
       {resource.types.includes(LOCAL_PACKAGE) &&
         <Tooltip>
           <TooltipTrigger>
@@ -242,6 +258,10 @@ const Row = React.memo(({ iri, parentIri, onTagSelect }: { iri: string, parentIr
           {resource.types.includes(LOCAL_PACKAGE) && <DropdownMenuItem onClick={() => openModal(AddImported, { id: iri, urlOnly: true })}><Import className="mr-2 h-4 w-4" /> {t("import specification from url")}</DropdownMenuItem>}
           {resource.types.includes(LOCAL_PACKAGE) && <DropdownMenuItem asChild><a href={import.meta.env.VITE_CONTROLLED_VOCABULARY_MANAGER + "/" + encodeURIComponent(iri) + "?language=" + encodeURIComponent(i18n.language) + "&theme=" + encodeURIComponent(theme ?? "system")}><BookOpen className="mr-2 h-4 w-4" /> {t("controlled-vocabularies")}</a></DropdownMenuItem>}
           <DropdownMenuItem asChild><a href={import.meta.env.VITE_BACKEND + "/resources/export.zip?iri=" + encodeURIComponent(iri)}><CloudDownload className="mr-2 h-4 w-4" /> {t("export")}</a></DropdownMenuItem>
+          {parentIri === LOCAL_ROOT_IRI && resource.types.includes(LOCAL_PACKAGE) &&
+            <DropdownMenuItem onClick={() => openModal(CloneProjectDialog, { iri, label: resource.userMetadata?.label })}>
+              <Copy className="mr-2 h-4 w-4" /> {t("clone-project.title")}
+            </DropdownMenuItem>}
           <DropdownMenuItem onClick={async () => {
             const result = await openModal(RenameResourceDialog, { inputLabel: resource.userMetadata?.label, inputDescription: resource.userMetadata?.description });
             if (result) {
@@ -252,7 +272,6 @@ const Row = React.memo(({ iri, parentIri, onTagSelect }: { iri: string, parentIr
             const result = await openModal(ModifyTagsDialog, {tags: resource.userMetadata?.tags ?? []});
             if (result) await modifyUserMetadata(iri, {tags: result});
           }}><Tags className="mr-2 h-4 w-4" /> {t("modify-tags.title")}</DropdownMenuItem>
-          {resource.types.includes(LOCAL_SEMANTIC_MODEL) && <DropdownMenuItem onClick={() => openModal(Autolayout, {iri, parentIri: parentIri!})}><Sparkles className="mr-2 h-4 w-4" /> {t("autolayout")}</DropdownMenuItem>}
           <DropdownMenuItem onClick={() => openModal(ModifyRawDialog, {iri})}><CircuitBoard className="mr-2 h-4 w-4" /> {t("modify raw data")}</DropdownMenuItem>
           <DropdownMenuItem className="bg-destructive text-destructive-foreground hover:bg-destructive" onClick={() => openModal(DeleteResource, {iri})}><Trash2 className="mr-2 h-4 w-4" /> {t("remove")}</DropdownMenuItem>
         </DropdownMenuContent>
@@ -268,7 +287,7 @@ const Row = React.memo(({ iri, parentIri, onTagSelect }: { iri: string, parentIr
 export default function Component() {
   return (
     <div>
-      <RootPackage iri={"http://dataspecer.com/packages/local-root"} />
+      <RootPackage iri={LOCAL_ROOT_IRI} />
     </div>
   )
 }

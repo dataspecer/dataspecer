@@ -4,6 +4,16 @@ import type { EntityObservableModelStore, ObservableEntityModelStoreChangeEvent 
 import { buildModelHierarchy, isModelHierarchyRelevantChange } from "./build.ts";
 import type { ModelHierarchyEntity } from "./entities.ts";
 
+export const MODEL_HIERARCHY_ID = "_model_hierarchy" as const satisfies ModelIdentifier;
+
+export function requireModelHierarchy(models: Record<ModelIdentifier, EntityRecord>): EntityRecord<ModelHierarchyEntity> {
+  const hierarchy = models[MODEL_HIERARCHY_ID];
+  if (!hierarchy) {
+    throw new Error(`Model hierarchy '${MODEL_HIERARCHY_ID}' is required.`);
+  }
+  return hierarchy as EntityRecord<ModelHierarchyEntity>;
+}
+
 export interface ModelHierarchyChangeEvent {
   entityChanges: EntityChange<ModelHierarchyEntity>[];
 }

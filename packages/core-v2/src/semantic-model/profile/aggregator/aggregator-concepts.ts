@@ -1,5 +1,5 @@
-import { Entity } from "@dataspecer/core/entity-model";
-import { EntityIdentifier } from "../../../entity-model/entity.ts";
+import type { SemanticModelClass, SemanticModelRelationship } from "../../concepts/index.ts";
+import type { Entity, EntityIdentifier } from "@dataspecer/core/entity-model";
 import {
   SEMANTIC_MODEL_CLASS_PROFILE,
   SemanticModelClassProfile,
@@ -13,7 +13,6 @@ import {
   SEMANTIC_GENERALIZATION_PROFILE,
   SemanticModelGeneralizationProfile,
 } from "../concepts/index.ts";
-import { NamedThingProfile } from "../concepts/named-thing-profile.ts";
 
 /**
  * Return true when given entity is an aggregate entity.
@@ -33,13 +32,17 @@ export function isAggregatedProfiledSemanticModelEntity(
 export const AGGREGATE = "aggregate";
 
 /**
- * Compatible with {@link SemanticModelClassProfile}.
+ * A class profile with its inherited values resolved. Direct sources explain
+ * which concepts it represents and allow consumers to follow its provenance.
  */
 export interface AggregatedProfiledSemanticModelClass
   extends Omit<SemanticModelClassProfile, "type" | "order">,
   AggregatedNamedThingProfile, AggregatedOrderedEntity {
 
-  type: [typeof SEMANTIC_MODEL_CLASS_PROFILE, typeof AGGREGATE];
+  type: [typeof SEMANTIC_MODEL_CLASS_PROFILE, typeof AGGREGATE, ...string[]];
+
+  /** Direct profiled classes whose concepts contribute to this profile. */
+  sources: (SemanticModelClass | SemanticModelClassProfile | AggregatedProfiledSemanticModelClass)[];
 
   /**
    * List of IRIs of the original classes that were referenced by the profile.
@@ -103,12 +106,16 @@ interface AggregatedOrderedEntity {
 }
 
 /**
- * Compatible with {@link SemanticModelRelationshipProfile}.
+ * A relationship profile with resolved values for both ends. Its direct sources
+ * preserve the relationships whose concepts contribute to the profile.
  */
 export interface AggregatedProfiledSemanticModelRelationship
   extends Omit<SemanticModelRelationshipProfile, "type"> {
 
-  type: [typeof SEMANTIC_MODEL_RELATIONSHIP_PROFILE, typeof AGGREGATE];
+  type: [typeof SEMANTIC_MODEL_RELATIONSHIP_PROFILE, typeof AGGREGATE, ...string[]];
+
+  /** Direct profiled relationships whose concepts contribute to this profile. */
+  sources: (SemanticModelRelationship | SemanticModelRelationshipProfile | AggregatedProfiledSemanticModelRelationship)[];
 
   ends: AggregatedProfiledSemanticModelRelationshipEnd[];
 
@@ -142,12 +149,14 @@ export interface AggregatedProfiledSemanticModelRelationshipEnd
 }
 
 /**
- * Compatible with {@link SemanticModelGeneralizationProfile}.
+ * The effective generalization connecting the classes of an application profile.
  */
 export interface AggregatedProfileSemanticModelGeneralization
   extends Omit<SemanticModelGeneralizationProfile, "type"> {
 
-  type: [typeof SEMANTIC_GENERALIZATION_PROFILE, typeof AGGREGATE];
+  type: [typeof SEMANTIC_GENERALIZATION_PROFILE, typeof AGGREGATE, ...string[]];
+
+  sources: [];
 
 }
 

@@ -72,6 +72,7 @@ describe("ObservableSemanticProfileAggregator", () => {
     const aggregatedProfile: AggregatedProfiledSemanticModelClass = {
       id: "profile-1",
       type: ["class-profile", "aggregate"],
+      sources: [cls],
       iri: ":profile-1",
       name: { "": "Class" },
       nameFromProfiled: "class-1",
@@ -168,6 +169,7 @@ describe("ObservableSemanticProfileAggregator", () => {
     const oldAggregatedProfile: AggregatedProfiledSemanticModelClass = {
       id: "profile-1",
       type: ["class-profile", "aggregate"],
+      sources: [cls],
       iri: ":profile-1",
       name: { "": "Class" },
       nameFromProfiled: "class-1",
@@ -190,6 +192,7 @@ describe("ObservableSemanticProfileAggregator", () => {
 
     const updatedAggregatedProfile: AggregatedProfiledSemanticModelClass = {
       ...oldAggregatedProfile,
+      sources: [updatedClass],
       name: { "": "Updated class" },
     };
 
@@ -269,6 +272,7 @@ describe("ObservableSemanticProfileAggregator", () => {
     const oldAggregatedProfile: AggregatedProfiledSemanticModelClass = {
       id: "profile-1",
       type: ["class-profile", "aggregate"],
+      sources: [cls],
       iri: ":profile-1",
       name: { "": "Class" },
       nameFromProfiled: "class-1",
@@ -291,6 +295,7 @@ describe("ObservableSemanticProfileAggregator", () => {
 
     const orphanedAggregatedProfile: AggregatedProfiledSemanticModelClass = {
       ...oldAggregatedProfile,
+      sources: [],
       name: null,
       description: null,
       conceptIris: [],
@@ -384,6 +389,7 @@ describe("ObservableSemanticProfileAggregator", () => {
         previous: null, next: {
           ...profile,
           type: ["class-profile", "aggregate"],
+          sources: [strongClass],
           name: strongClass.name,
           nameFromProperty: null,
           nameProperty: null,
@@ -431,6 +437,7 @@ describe("ObservableSemanticProfileAggregator", () => {
     const aggregated: AggregatedProfileSemanticModelGeneralization = {
       id: "generalization-1",
       type: ["generalization", "aggregate"],
+      sources: [],
       child: "class-1",
       parent: "class-2",
     };

@@ -1,4 +1,4 @@
-import { SemanticModelAggregator } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import { SemanticModelAggregatorEditor } from "@dataspecer/specification/hierarchical-semantic-aggregator";
 import { SemanticModelClass, SemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
 import type { MemoryStore } from "@dataspecer/core/core";
 import type { EntityRecord } from "@dataspecer/core/entity-model";
@@ -27,7 +27,7 @@ export interface Configuration {
   /**
    * todo experimental
    */
-  semanticModelAggregator: SemanticModelAggregator;
+  semanticModelAggregator: SemanticModelAggregatorEditor;
 
   /**
    * Individual structure models mapped by their IRIs.

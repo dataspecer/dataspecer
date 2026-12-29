@@ -12,9 +12,9 @@
     "@dataspecer/core": "*",
     "@dataspecer/json": "*",
     "@dataspecer/generators": "^0.0.0",
-    "json-schema-faker": "^0.6.3"
+    "json-schema-faker": "^0.6.4"
   },
   "devDependencies": {
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }

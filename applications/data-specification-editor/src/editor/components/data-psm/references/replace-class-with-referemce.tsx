@@ -1,3 +1,4 @@
+import { useIsPsmEntityEditable } from "../../../hooks/use-is-psm-entity-editable";
 import { DataPsmClass } from "@dataspecer/core/data-psm/model/data-psm-class";
 import { useFederatedObservableStore } from "@dataspecer/federated-observable-store-react/store";
 import { useResource } from "@dataspecer/federated-observable-store-react/use-resource";
@@ -30,6 +31,8 @@ interface ReplaceClassWithReferenceProps {
  */
 export const ReplaceClassWithReference: FC<ReplaceClassWithReferenceProps> = (props) => {
   const store = useFederatedObservableStore();
+  const classEditable = useIsPsmEntityEditable(props.structuralClassId);
+  const ownerEditable = useIsPsmEntityEditable(props.owningStructuralEntityId);
   const { t } = useTranslation("psm");
 
   const { resource } = useResource<DataPsmClass>(props.structuralClassId);
@@ -47,7 +50,7 @@ export const ReplaceClassWithReference: FC<ReplaceClassWithReferenceProps> = (pr
 
   return (
     <>
-      {availableClassesForReferencing.length > 0 && (
+      {classEditable && ownerEditable && availableClassesForReferencing.length > 0 && (
         <MenuItem
           onClick={() =>
             ReplaceDialog.open({

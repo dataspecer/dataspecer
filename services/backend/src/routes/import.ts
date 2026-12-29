@@ -1,19 +1,25 @@
-import { CONTROLLED_VOCABULARY_MODEL, LOCAL_PACKAGE, LOCAL_SEMANTIC_MODEL, RDFS_MODEL, V1 } from "@dataspecer/core-v2/model/known-models";
+import { CONTROLLED_VOCABULARY_MODEL, LOCAL_PACKAGE, LOCAL_SEMANTIC_MODEL, V1 } from "@dataspecer/core-v2/model/known-models";
 import {
+  isCachedSubgraph,
+  getSemanticModelMainEntity,
+  isMainSemanticModelEntity,
   isSemanticModelClass,
   isSemanticModelRelationPrimitive,
   isSemanticModelRelationship,
-  SemanticModelEntity
+  SemanticModelEntity,
+  type MainSemanticModelEntity
 } from "@dataspecer/core-v2/semantic-model/concepts";
 import { isControlledVocabularyAssignment } from "@dataspecer/core-v2/semantic-model/profile/concepts";
 import { DataTypeURIs, isDataType } from "@dataspecer/core-v2/semantic-model/datatypes";
 import { isModelProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
-import { createRdfsModel } from "@dataspecer/core-v2/semantic-model/simplified";
-import { PimStoreWrapper, serializationToPimModelEntities } from "@dataspecer/core-v2/semantic-model/v1-adapters";
+import { createRdfsModel, reloadRdfsModel, isRdfsSnapshot } from "@dataspecer/rdfs/semantic-model";
+import { semanticModelEntitiesToSerialization } from "@dataspecer/core-v2/semantic-model";
+import { changeRdfsSourceUrls, createReloadOperation } from "@dataspecer/core-v2/semantic-model/operations";
+import type { OperationInModel } from "@dataspecer/core/operation";
 import { parseControlledVocabularyCatalog, type ControlledVocabulary } from "@dataspecer/controlled-vocabulary-model";
 import type { CoreResource } from "@dataspecer/core/core/core-resource";
 import { DataPsmSchema } from "@dataspecer/core/data-psm/model/data-psm-schema";
-import { DataSpecificationConfigurator } from "@dataspecer/core/data-specification/configuration";
+import { dataSpecificationConfig, getDataSpecificationConfigInput } from "@dataspecer/core/data-specification/configuration";
 import { httpFetch } from "@dataspecer/core/io/fetch/fetch-nodejs";
 import { reloadCachedSemanticModel } from "@dataspecer/specification/aggregator-builder";
 import { turtleStringToGeneratorConfiguration } from "@dataspecer/data-specification-vocabulary/generator-configuration";
@@ -29,12 +35,13 @@ import { v4 as uuidv4 } from "uuid";
 import z from "zod";
 import { modelRepository } from "../main.ts";
 import { PROJECT_MODEL_ID } from "../models/model-id.ts";
-import { diffModelEntitiesToOperations, diffModelStates } from "../models/model-operations.ts";
+import { applyOperationsToModelEntities, diffModelEntitiesToOperations, diffModelStates } from "../models/model-operations.ts";
 import { type ModelRepositoryType } from "../models/model-repository.ts";
 import { BaseResource } from "../models/resource-model.ts";
 import { StagingModelRepository } from "../models/staging-model-repository.ts";
 import { getModelsForPackage } from "../utils/backend-model-store.ts";
 import { asyncHandler } from "./../utils/async-handler.ts";
+import { createOfnVocabularyModelOperations, loadOfnVocabularyModels } from "../utils/ofn-vocabularies.ts";
 
 /**
  * Fetches a URL (following redirects, as fetch does by default) and rejects
@@ -51,26 +58,15 @@ async function fetchOrThrow(url: string): Promise<Response> {
 }
 
 /**
- * Creates a resource if it doesn't exist, or updates its metadata if it already exists.
+ * Creates an imported resource or replaces its metadata with the source metadata.
  */
 async function ensureResource(repository: ModelRepositoryType, parentIri: string, iri: string, type: string, userMetadata: any): Promise<void> {
   const existing = await repository.getResource(iri);
   if (existing) {
-    await repository.updateResource(iri, userMetadata);
+    const clearedMetadata = Object.fromEntries(Object.keys(existing.userMetadata).map((key) => [key, undefined]));
+    await repository.updateResource(iri, { ...clearedMetadata, ...userMetadata });
   } else {
     await repository.createResource(parentIri, iri, type, userMetadata);
-  }
-}
-
-/**
- * Creates a package if it doesn't exist, or updates its metadata if it already exists.
- */
-async function ensurePackage(repository: ModelRepositoryType, parentIri: string, iri: string, userMetadata: any): Promise<void> {
-  const existing = await repository.getResource(iri);
-  if (existing) {
-    await repository.updateResource(iri, userMetadata);
-  } else {
-    await repository.createPackage(parentIri, iri, userMetadata);
   }
 }
 
@@ -99,6 +95,12 @@ async function getExistingChildrenByUrl(repository: ModelRepositoryType, package
       const url = (child.userMetadata as any)?.importedFromUrl ?? (child.userMetadata as any)?.documentBaseUrl;
       if (url) {
         map.set(url, child.iri);
+      }
+      if (child.types.includes(LOCAL_SEMANTIC_MODEL)) {
+        const main = getSemanticModelMainEntity((await repository.getModelEntities(child.iri)) ?? {});
+        if (isRdfsSnapshot(main?.source)) {
+          for (const sourceUrl of main.source.urls) map.set(sourceUrl, child.iri);
+        }
       }
       if (child.types.includes(LOCAL_PACKAGE)) {
         const childPackage = await repository.getPackage(child.iri);
@@ -150,7 +152,7 @@ function getDominantBaseIri(entities: SemanticModelEntity[]): string | null {
 }
 
 /**
- * Finds an existing RDFS_MODEL child of the package whose stored entities
+ * Finds an existing RDFS snapshot child of the package whose stored entities
  * have the given dominant base IRI, ignoring any child whose iri is in
  * excludeIris (already claimed by a URL match or an earlier content match
  * during the same reload). Used to recognize a profiled vocabulary across a
@@ -161,10 +163,14 @@ function getDominantBaseIri(entities: SemanticModelEntity[]): string | null {
 async function findRdfsModelChildByBaseIri(repository: ModelRepositoryType, packageIri: string, baseIri: string, excludeIris: Set<string>): Promise<string | undefined> {
   const pkg = await repository.getPackage(packageIri);
   for (const child of pkg?.subResources ?? []) {
-    if (!child.types.includes(RDFS_MODEL) || excludeIris.has(child.iri)) {
+    if (!child.types.includes(LOCAL_SEMANTIC_MODEL) || excludeIris.has(child.iri)) {
       continue;
     }
-    const entities = Object.values((await repository.getModelEntities(child.iri)) ?? {}) as SemanticModelEntity[];
+    const model = (await repository.getModelEntities(child.iri)) ?? {};
+    if (!isRdfsSnapshot(getSemanticModelMainEntity(model)?.source)) {
+      continue;
+    }
+    const entities = Object.values(model).filter(entity => !isMainSemanticModelEntity(entity)) as SemanticModelEntity[];
     if (getDominantBaseIri(entities) === baseIri) {
       return child.iri;
     }
@@ -194,33 +200,22 @@ function deriveNameFromUrl(url: string): string {
  */
 async function fetchRdfsModel(urls: string[]) {
   const name = deriveNameFromUrl(urls[0]);
-  return await createRdfsModel(urls, httpFetch, { en: name});
+  return await createRdfsModel(uuidv4(), urls, httpFetch, { en: name });
 }
 
-/**
- * Persists an already-fetched RDFS wrapper under the given resource iri,
- * creating the resource if it doesn't exist yet or updating it otherwise.
- */
-async function persistRdfsModel(repository: ModelRepositoryType, parentIri: string, wrapper: Awaited<ReturnType<typeof fetchRdfsModel>>, newIri: string, userMetadata: any): Promise<SemanticModelEntity[]> {
-  const serialization = wrapper.serializeModel();
-  serialization.id = newIri;
-  serialization.label = userMetadata.label;
-  await ensureResource(repository, parentIri, newIri, RDFS_MODEL, userMetadata);
-  await repository.setModelJson(newIri, serialization);
-  return Object.values(wrapper.getEntities()) as SemanticModelEntity[];
+async function persistRdfsModel(repository: ModelRepositoryType, parentIri: string, entities: Awaited<ReturnType<typeof fetchRdfsModel>>, newIri: string, userMetadata: any): Promise<SemanticModelEntity[]> {
+  const main = getSemanticModelMainEntity(entities)!;
+  const vocabulary = { ...entities };
+  delete vocabulary[main.id];
+  const nextEntities = { ...vocabulary, [newIri]: { ...main, id: newIri, label: userMetadata.label ?? main.label } };
+  await ensureResource(repository, parentIri, newIri, LOCAL_SEMANTIC_MODEL, userMetadata);
+  await repository.setModelJson(newIri, semanticModelEntitiesToSerialization(nextEntities));
+  return Object.values(vocabulary) as SemanticModelEntity[];
 }
 
-/**
- * Creates a PIM Wrapper that imports an RDFS model. Model has IRI that needs to
- * be specified, but the IDs inside the model are stable. If the model exists,
- * it is updated.
- *
- * @todo This function should be merged with importRdfsAndDsv and PIM store
- * wrapper should be deprecated.
- */
 async function importRdfsModel(repository: ModelRepositoryType, parentIri: string, url: string, newIri: string, userMetadata: any): Promise<SemanticModelEntity[]> {
-  const wrapper = await fetchRdfsModel([url]);
-  return await persistRdfsModel(repository, parentIri, wrapper, newIri, userMetadata);
+  const entities = await fetchRdfsModel([url]);
+  return await persistRdfsModel(repository, parentIri, entities, newIri, userMetadata);
 }
 
 /**
@@ -304,10 +299,14 @@ async function importRdfsAndDsv(repository: ModelRepositoryType, parentIri: stri
   let vocabularyModelId: string | undefined;
   let profileModelId: string | undefined;
   for (const model of existingPackage?.subResources ?? []) {
-    if (!model.types.includes(LOCAL_SEMANTIC_MODEL)) {
+    if (!model.types.includes(LOCAL_SEMANTIC_MODEL) || touchedModelIds?.has(model.iri)) {
       continue;
     }
     const entities = await repository.getModelEntities(model.iri);
+    const source = getSemanticModelMainEntity(entities ?? {})?.source;
+    if (isRdfsSnapshot(source) || isCachedSubgraph(source)) {
+      continue;
+    }
     if (isModelProfile(entities ?? {})) {
       profileModelId ??= model.iri;
     } else {
@@ -381,12 +380,9 @@ async function importRdfsAndDsv(repository: ModelRepositoryType, parentIri: stri
 
   let vocabularyEntities: SemanticModelEntity[] = [];
   if (rdfsUrl) {
-    const wrapper = await createRdfsModel([rdfsUrl], httpFetch);
-    const serialization = wrapper.serializeModel();
-    const model = new PimStoreWrapper(serialization.pimStore, serialization.id, serialization.alias, serialization.urls);
-    model.fetchFromPimStore();
+    const model = await createRdfsModel(uuidv4(), [rdfsUrl], httpFetch);
 
-    for (const entity of Object.values(model.getEntities())) {
+    for (const entity of Object.values(model).filter(entity => !isMainSemanticModelEntity(entity))) {
       if (isSemanticModelClass(entity)) {
         knownMapping[entity.iri!] = entity.id;
       }
@@ -402,7 +398,7 @@ async function importRdfsAndDsv(repository: ModelRepositoryType, parentIri: stri
       }
     }
 
-    vocabularyEntities = Object.values(model.getEntities()) as SemanticModelEntity[];
+    vocabularyEntities = Object.values(model).filter(entity => !isMainSemanticModelEntity(entity)) as SemanticModelEntity[];
   }
   allImportedEntities.push(...vocabularyEntities.map((e) => ({ ...e }))); // We need to clone because the following function modifies iris
   if (vocabularyEntities.length > 0) {
@@ -420,9 +416,12 @@ async function importRdfsAndDsv(repository: ModelRepositoryType, parentIri: stri
     // import (a nested specification's own catalog) are already persisted
     // to this same repository - resolve references into them too.
     const resolvedVocabularyModelIds = new Set<string>();
-    const existingModels = await getModelsForPackage(parentIri, repository);
+    const existingModels = await getModelsForPackage(parentIri, repository, { includeReusedProjects: false });
     const existingProjectModel = existingModels[PROJECT_MODEL_ID] ?? {};
     for (const [modelId, entity] of Object.entries(existingProjectModel)) {
+      if (touchedModelIds && !touchedModelIds.has(modelId)) {
+        continue;
+      }
       if ((entity as { modelType?: string }).modelType === CONTROLLED_VOCABULARY_MODEL) {
         const cvIri = (existingModels[modelId]?.[modelId] as ControlledVocabulary | undefined)?.iri;
         if (cvIri) {
@@ -433,11 +432,16 @@ async function importRdfsAndDsv(repository: ModelRepositoryType, parentIri: stri
     }
 
     // Parse and materialize this document's own embedded controlled
-    // vocabulary catalog before resolving the rest of the DSV below, 
+    // vocabulary catalog before resolving the rest of the DSV below,
     // so ControlledVocabularyAssignment references can already find them.
     const parsedVocabularies = parseControlledVocabularyCatalog(new N3.Parser().parse(data));
     for (const vocabulary of parsedVocabularies) {
-      const cvModelId = parentIri + "/controlled-vocabulary/" + uuidv4();
+      const existingVocabulary = vocabulary.iri ? existingPackage?.subResources?.find((model) =>
+        model.types.includes(CONTROLLED_VOCABULARY_MODEL)
+        && !touchedModelIds?.has(model.iri)
+        && (existingModels[model.iri]?.[model.iri] as ControlledVocabulary | undefined)?.iri === vocabulary.iri,
+      ) : undefined;
+      const cvModelId = existingVocabulary?.iri ?? parentIri + "/controlled-vocabulary/" + uuidv4();
       await ensureResource(repository, parentIri, cvModelId, CONTROLLED_VOCABULARY_MODEL, { label: vocabulary.title });
       touchedModelIds?.add(cvModelId);
       // Mirrors controlledVocabularyModelEntitiesToSerialization's own
@@ -480,7 +484,7 @@ async function importRdfsAndDsv(repository: ModelRepositoryType, parentIri: stri
 /**
  * Performs import from DSV metadata document.
  */
-async function dsvImport(repository: ModelRepositoryType, store: N3.Store, url: string, baseIri: string, parentIri: string, existingPackageIri?: string, touchedModelIds?: Set<string>): Promise<[BaseResource | null, SemanticModelEntity[]]> {
+async function dsvImport(repository: ModelRepositoryType, store: N3.Store, url: string, baseIri: string, parentIri: string, existingPackageIri?: string, touchedModelIds: Set<string> = new Set()): Promise<[BaseResource | null, SemanticModelEntity[]]> {
   const dsv = rdfToDSVMetadata(store.getQuads(null, null, null, null), { baseIri });
 
   // todo: what to do when there are multiple specifications that this document describes?
@@ -489,14 +493,15 @@ async function dsvImport(repository: ModelRepositoryType, store: N3.Store, url: 
   // Create or reuse package
 
   const rootPackageId = existingPackageIri ?? uuidv4();
-  touchedModelIds?.add(rootPackageId);
+  touchedModelIds.add(rootPackageId);
 
-  await ensurePackage(repository, parentIri, rootPackageId, {
+  await ensureResource(repository, parentIri, rootPackageId, LOCAL_PACKAGE, {
     label: mainSpecification.title,
     description: mainSpecification.description,
     importedFromUrl: url,
     documentBaseUrl: url,
   });
+  await repository.setModelJson(rootPackageId, {});
 
   // We create a generator configuration so that re-generation works correctly
   {
@@ -520,10 +525,13 @@ async function dsvImport(repository: ModelRepositoryType, store: N3.Store, url: 
     const configurationModelId = existingPackage?.subResources?.find((model) => model.types.includes(V1.GENERATOR_CONFIGURATION))?.iri ?? uuidv4();
     await ensureResource(repository, rootPackageId, configurationModelId, V1.GENERATOR_CONFIGURATION, {});
     touchedModelIds?.add(configurationModelId);
-    const configuration = DataSpecificationConfigurator.setToObject(configurationModel, {
-      ...DataSpecificationConfigurator.getFromObject(configurationModel),
-      publicBaseUrl: rootHref,
-    });
+    const configuration = {
+      ...configurationModel,
+      ...dataSpecificationConfig({
+        ...getDataSpecificationConfigInput(configurationModel),
+        publicBaseUrl: rootHref,
+      }),
+    };
     await repository.setModelJson(configurationModelId, configuration);
   }
 
@@ -582,14 +590,11 @@ async function dsvImport(repository: ModelRepositoryType, store: N3.Store, url: 
     // and matching its dominant IRI prefix against an existing child before
     // deciding whether to store it as a new model or update the matched one -
     // without this, the old and new state would be treated as unrelated
-    // models and the reload would be unable to derive a diff for it (see
-    // below in reloadResource, where previous/next models without a
-    // counterpart on the other side are dropped from the diff). There is no
+    // models and the reload would replace the vocabulary's identifier. There is no
     // reliable way to recognize this for full HTML specifications profiled
     // via isProfileOf before fully importing them, so those are just
     // imported as new, same as before.
-    const probeUrl = profile.url.replace(/#.*$/, "");
-    const probeResponse = await fetchOrThrow(probeUrl);
+    const probeResponse = await fetchOrThrow(profile.url);
     const isHtml = probeResponse.headers.get("content-type")?.includes("text/html") ?? false;
 
     if (isHtml) {
@@ -598,8 +603,8 @@ async function dsvImport(repository: ModelRepositoryType, store: N3.Store, url: 
       continue;
     }
 
-    const wrapper = await fetchRdfsModel([profile.url]);
-    const baseIri = getDominantBaseIri(Object.values(wrapper.getEntities()) as SemanticModelEntity[]);
+    const snapshot = await fetchRdfsModel([profile.url]);
+    const baseIri = getDominantBaseIri(Object.values(snapshot).filter(entity => !isMainSemanticModelEntity(entity)) as SemanticModelEntity[]);
     const existingMatchIri = baseIri ? await findRdfsModelChildByBaseIri(repository, rootPackageId, baseIri, claimedExistingIris) : undefined;
     if (existingMatchIri) {
       claimedExistingIris.add(existingMatchIri);
@@ -608,7 +613,7 @@ async function dsvImport(repository: ModelRepositoryType, store: N3.Store, url: 
     const targetIri = existingMatchIri ?? uuidv4();
     touchedModelIds?.add(targetIri);
     const name = deriveNameFromUrl(profile.url);
-    const e = await persistRdfsModel(repository, rootPackageId, wrapper, targetIri, {
+    const e = await persistRdfsModel(repository, rootPackageId, snapshot, targetIri, {
       documentBaseUrl: profile.url,
       ...(name ? { label: { en: name } } : {}),
     });
@@ -633,9 +638,7 @@ async function dsvImport(repository: ModelRepositoryType, store: N3.Store, url: 
   await importAllStructureModels(repository, structureModelResources, rootPackageId + "/", rootPackageId, touchedModelIds);
 
   // Delete children that were not touched during reload
-  if (touchedModelIds) {
-    await deleteUntouchedChildren(repository, rootPackageId, touchedModelIds);
-  }
+  await deleteUntouchedChildren(repository, rootPackageId, touchedModelIds);
 
   return [(await repository.getResource(rootPackageId))!, allEntitiesFromProfiled];
 }
@@ -655,14 +658,11 @@ export async function importFromUrl(
   touchedModelIds?: Set<string>,
   repository: ModelRepositoryType = modelRepository,
 ): Promise<[BaseResource | null, SemanticModelEntity[]]> {
-  url = url.replace(/#.*$/, "");
-
-  // const baseIri = url;
-  const baseIri = url;
-
   // Load the URL
   const queryResponse = await fetchOrThrow(url);
   if (queryResponse.headers.get("content-type")?.includes("text/html")) {
+    const baseIri = url.replace(/#.*$/, "");
+
     const queryText = await queryResponse.text();
     const html = parse(queryText);
     const jsonLdText = html.querySelector('script[type="application/ld+json"]')?.innerHTML ?? "{}";
@@ -672,7 +672,7 @@ export async function importFromUrl(
     const quads = (await jsonld.toRDF(jsonLd)) as N3.Quad[];
     const store = new N3.Store(quads);
 
-    return dsvImport(repository, store, url, baseIri, parentIri, existingIri, touchedModelIds);
+    return dsvImport(repository, store, baseIri, baseIri, parentIri, existingIri, touchedModelIds);
   } else {
     const name = deriveNameFromUrl(url);
 
@@ -696,12 +696,35 @@ export const importResource = asyncHandler(async (request: express.Request, resp
     // Parent package IRI
     parentIri: z.string().min(1),
     // Url from which to import the resource
-    url: z.string().url(),
+    url: z.string().url().optional(),
   });
 
   const query = querySchema.parse(request.query);
 
-  const [result] = await importFromUrl(query.parentIri, query.url);
+  if (request.body?.ofnVocabularies !== undefined) {
+    const body = z.object({ ofnVocabularies: z.array(z.url()).min(1) }).parse(request.body);
+    if (query.url) {
+      response.status(400).json({ error: "Specify either a URL or OFN vocabularies" });
+      return;
+    }
+    const parent = await modelRepository.getPackage(query.parentIri);
+    const projectIri = parent && await modelRepository.getProjectIri(query.parentIri);
+    if (!projectIri) {
+      response.status(404).json({ error: "Parent project or package not found" });
+      return;
+    }
+    const models = await loadOfnVocabularyModels(body.ofnVocabularies);
+    await modelRepository.applyTransactions(projectIri, [{
+      id: uuidv4(),
+      operations: createOfnVocabularyModelOperations(query.parentIri, models),
+    }]);
+    response.json(await Promise.all(Object.keys(models).map((modelId) => modelRepository.getResource(modelId))));
+    return;
+  }
+
+  const url = z.url().parse(query.url);
+
+  const [result] = await importFromUrl(query.parentIri, url);
 
   response.send(result);
   return;
@@ -738,53 +761,42 @@ export const reloadResource = asyncHandler(async (request: express.Request, resp
     return;
   }
 
-  // Check if it is a PIM wrapper and if so, we can reload it directly
-  if (existingResource.types.includes(RDFS_MODEL)) {
-    const previousEntities = (await modelRepository.getModelEntities(existingResource.iri))!;
-
-    const data = await modelRepository.getResourceStoreJson(existingResource.iri) as {urls: string[]};
-    const bodyUrls = (request.body as { urls?: string[] })?.urls;
-    if (bodyUrls) {
-      await modelRepository.setResourceStoreJson(existingResource.iri, { ...data, urls: bodyUrls });
-    }
-    const urls = bodyUrls ?? data.urls;
-    const newModel = await fetchRdfsModel(urls);
-    newModel.id = existingResource.iri;
-    // Intentionally skip store.setJson() — the blob stays unchanged.
-    // The diff is recorded as pending operations on an independent evolution branch.
-    const nextEntities = serializationToPimModelEntities(newModel.serializeModel() as object).entities;
-
-    const previousStates = { [existingResource.iri]: previousEntities };
-    const operations = diffModelEntitiesToOperations(existingResource.iri, RDFS_MODEL, previousEntities, nextEntities);
-
-    const projectIri = (await modelRepository.getProjectIri(existingResource.iri))!;
-    let evolutionBranchId: number | null = null;
-    if (query.apply) {
-      await modelRepository.applyTransactions(projectIri, [{ id: uuidv4(), operations }]);
-    } else {
-      evolutionBranchId = await modelRepository.recordEvolutionTransactions(projectIri, existingResource.iri, [{ id: uuidv4(), operations }], previousStates);
-    }
-
-    response.send({ ...(await modelRepository.getResource(existingResource.iri)), evolutionBranchId });
-    return;
-  }
-
   // Todo better detection of a semantic model and its subtype
   if (existingResource.types.includes(LOCAL_SEMANTIC_MODEL)) {
     const previousEntities = await modelRepository.getModelEntities(existingResource.iri);
-    const mainEntity = previousEntities?.[existingResource.iri] as { caches?: unknown } | undefined;
-    if (mainEntity && "caches" in mainEntity) {
-      const nextEntities = await reloadCachedSemanticModel(previousEntities!);
-      const operations = diffModelEntitiesToOperations(
+    const mainEntity = previousEntities?.[existingResource.iri] as MainSemanticModelEntity | undefined;
+    const source = mainEntity?.source;
+    if (isCachedSubgraph(source) || isRdfsSnapshot(source)) {
+      const urls = isRdfsSnapshot(source)
+        ? z.object({ urls: z.array(z.string().url()).optional() }).parse(request.body ?? {}).urls
+        : undefined;
+      const operations: OperationInModel[] = [];
+      if (isRdfsSnapshot(source) && urls !== undefined &&
+        (urls.length !== source.urls.length || urls.some((url, index) => url !== source.urls[index]))) {
+        operations.push({ modelId: existingResource.iri, operation: changeRdfsSourceUrls(urls) });
+      }
+      const reloadBase = applyOperationsToModelEntities(
+        existingResource.iri, LOCAL_SEMANTIC_MODEL, previousEntities!, operations.map(({ operation }) => operation),
+      );
+      const nextEntities = isRdfsSnapshot(source)
+        ? await reloadRdfsModel(reloadBase, httpFetch)
+        : await reloadCachedSemanticModel(previousEntities!);
+      const contentOperations = diffModelEntitiesToOperations(
         existingResource.iri,
         LOCAL_SEMANTIC_MODEL,
-        previousEntities!,
+        reloadBase,
         nextEntities,
       );
+      const hasChanges = operations.length > 0 || contentOperations.length > 0;
+      const unchangedRdfsReload = isRdfsSnapshot(source) && !hasChanges;
+      if (isRdfsSnapshot(source)) {
+        operations.push({ modelId: existingResource.iri, operation: createReloadOperation() });
+      }
+      operations.push(...contentOperations);
 
       const projectIri = (await modelRepository.getProjectIri(existingResource.iri))!;
       let evolutionBranchId: number | null = null;
-      if (query.apply) {
+      if (query.apply || unchangedRdfsReload) {
         await modelRepository.applyTransactions(projectIri, [{ id: uuidv4(), operations }]);
       } else {
         evolutionBranchId = await modelRepository.recordEvolutionTransactions(
@@ -795,7 +807,7 @@ export const reloadResource = asyncHandler(async (request: express.Request, resp
         );
       }
 
-      response.send({ ...(await modelRepository.getResource(existingResource.iri)), evolutionBranchId });
+      response.send({ ...(await modelRepository.getResource(existingResource.iri)), evolutionBranchId, hasChanges });
       return;
     }
   }
@@ -809,51 +821,20 @@ export const reloadResource = asyncHandler(async (request: express.Request, resp
 
   // Perform reload by re-importing into an in-memory staging overlay: the
   // stored package stays untouched and only the derived operations are
-  // recorded on the evolution branch, same as for the RDFS model above. The
+  // recorded on the evolution branch, same as for the semantic snapshot above. The
   // import reuses existing resource IRIs, so the diff pairs the old and new
   // state of each model.
-  const previousModels = await getModelsForPackage(query.iri, modelRepository);
+  const projectIri = (await modelRepository.getProjectIri(query.iri))!;
+  const snapshotOptions = { includeReusedProjects: false, projectId: projectIri };
+  const previousModels = await getModelsForPackage(query.iri, modelRepository, snapshotOptions);
 
   const staging = new StagingModelRepository(modelRepository);
   await importFromUrl("", url, query.iri, undefined, staging);
 
-  const nextModels = await getModelsForPackage(query.iri, staging);
-
-  // TODO: Creation and deletion of models is not supported in branches yet.
-  // Models existing on only one side of the reload are skipped here, and no
-  // touched-model tracking is passed to the import above, so vanished models
-  // are not deleted either. Only reloads of stable specifications (keeping
-  // the same set of models) are therefore fully recorded.
-  for (const modelId of Object.keys(previousModels)) {
-    if (modelId !== PROJECT_MODEL_ID && !(modelId in nextModels)) {
-      delete previousModels[modelId];
-    }
-  }
-  for (const modelId of Object.keys(nextModels)) {
-    if (modelId !== PROJECT_MODEL_ID && !(modelId in previousModels)) {
-      delete nextModels[modelId];
-    }
-  }
-
-  // The project model's own entities (one per surviving model above, keyed
-  // by the same resource iris) are trimmed the same way, so its diff below
-  // only reports metadata changes (e.g. a package renamed on reload) for
-  // models that exist on both sides, not model creation/removal.
-  const survivingModelIds = new Set(Object.keys(nextModels).filter((modelId) => modelId !== PROJECT_MODEL_ID));
-  for (const entityId of Object.keys(previousModels[PROJECT_MODEL_ID] ?? {})) {
-    if (!survivingModelIds.has(entityId)) {
-      delete previousModels[PROJECT_MODEL_ID]![entityId];
-    }
-  }
-  for (const entityId of Object.keys(nextModels[PROJECT_MODEL_ID] ?? {})) {
-    if (!survivingModelIds.has(entityId)) {
-      delete nextModels[PROJECT_MODEL_ID]![entityId];
-    }
-  }
+  const nextModels = await getModelsForPackage(query.iri, staging, snapshotOptions);
 
   const operations = diffModelStates(previousModels, nextModels);
 
-  const projectIri = (await modelRepository.getProjectIri(query.iri))!;
   let evolutionBranchId: number | null = null;
   if (query.apply) {
     await modelRepository.applyTransactions(projectIri, [{ id: uuidv4(), operations }]);
@@ -861,6 +842,6 @@ export const reloadResource = asyncHandler(async (request: express.Request, resp
     evolutionBranchId = await modelRepository.recordEvolutionTransactions(projectIri, query.iri, [{ id: uuidv4(), operations }], previousModels);
   }
 
-  response.send({ ...(await modelRepository.getResource(query.iri)), evolutionBranchId });
+  response.send({ ...(await modelRepository.getResource(query.iri)), evolutionBranchId, hasChanges: operations.length > 0 });
   return;
 });

@@ -3,7 +3,7 @@ import { LanguageString } from "@dataspecer/core/core";
 import { DataPsmCreateClass, DataPsmSetHumanDescription, DataPsmSetHumanLabel, DataPsmSetRoots } from "@dataspecer/core/data-psm/operation";
 import { ComplexOperation } from "@dataspecer/federated-observable-store/complex-operation";
 import { FederatedObservableStore } from "@dataspecer/federated-observable-store/federated-observable-store";
-import { SemanticModelAggregator } from '@dataspecer/core-v2/hierarchical-semantic-aggregator';
+import { SemanticModelAggregatorEditor } from '@dataspecer/specification/hierarchical-semantic-aggregator';
 import { TechnicalLabelOperationContext } from "./context/technical-label-operation-context";
 
 /**
@@ -21,7 +21,7 @@ export class CreateRootClass implements ComplexOperation {
   private readonly schemaHumanDescription?: LanguageString;
   private store!: FederatedObservableStore;
   private context: TechnicalLabelOperationContext | null = null;
-  private semanticStore!: SemanticModelAggregator;
+  private semanticStore!: SemanticModelAggregatorEditor;
 
   constructor(semanticClassId: string | null, dataPsmSchemaIri: string, schemaHumanLabel?: LanguageString, schemaHumanDescription?: LanguageString) {
     this.semanticClassId = semanticClassId;
@@ -34,7 +34,7 @@ export class CreateRootClass implements ComplexOperation {
     this.store = store;
   }
 
-  setSemanticStore(semanticStore: SemanticModelAggregator) {
+  setSemanticStore(semanticStore: SemanticModelAggregatorEditor) {
     this.semanticStore = semanticStore;
   }
 
@@ -45,7 +45,7 @@ export class CreateRootClass implements ComplexOperation {
   execute(): void {
     const dataPsmCreateClass = new DataPsmCreateClass();
 
-    const semanticClass = this.semanticClassId ? this.semanticStore.getLocalEntity(this.semanticClassId).aggregatedEntity as SemanticModelClass : null;
+    const semanticClass = this.semanticClassId ? this.semanticStore.getLocalEntity(this.semanticClassId) as SemanticModelClass : null;
     if (semanticClass) {
       dataPsmCreateClass.dataPsmInterpretation = semanticClass.id;
       dataPsmCreateClass.dataPsmTechnicalLabel = this.context?.getTechnicalLabelFromPim(semanticClass.name) ?? null;

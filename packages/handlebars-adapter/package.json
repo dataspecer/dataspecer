@@ -13,10 +13,10 @@
   "dependencies": {
     "@dataspecer/core": "*",
     "ajv": "^8.20.0",
-    "handlebars": "^4.7.9"
+    "handlebars": "^4.7.10"
   },
   "devDependencies": {
-    "@types/node": "^26.6.4",
-    "typescript": "^7.0.2"
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
   }
 }

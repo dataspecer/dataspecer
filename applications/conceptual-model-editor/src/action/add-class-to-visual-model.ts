@@ -20,12 +20,13 @@ export async function addSemanticClassToVisualModelAction(
   modelIdentifier: string,
   position: { x: number, y: number } | null,
 ) {
-  const entities = graph.getEntities();
+  const entities = graph.getAggregatedEntities();
   if (position === null) {
     position = await findPositionForNewNodeUsingLayouting(
       notifications, diagram, graph, visualModel, classes, entityIdentifier);
   }
 
+  let added = false;
   withAggregatedEntity(notifications, entities,
     entityIdentifier, modelIdentifier,
     isSemanticModelClass, (entity) => {
@@ -34,8 +35,9 @@ export async function addSemanticClassToVisualModelAction(
       addVisualNode(
         visualModel,
         entity, modelIdentifier, position, content);
-      addRelatedEntitiesAction(
-        notifications, graph, classes, visualModel, Object.values(entities),
-        classes.semanticModels, entity);
+      added = true;
     });
+  if (added) {
+    await addRelatedEntitiesAction(notifications, graph, visualModel, entityIdentifier);
+  }
 }

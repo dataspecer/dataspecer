@@ -1,14 +1,19 @@
+import type { AllConfiguration } from "./all-configuration.ts";
+import type { ConfigurationChain } from "@dataspecer/core/configuration";
+import { resolveDataSpecificationConfig } from "@dataspecer/core/data-specification/configuration";
+import { getSpecificationConfigurationChain } from "./configuration.ts";
+import { controlledVocabularyCatalogIri, type ControlledVocabulary } from "@dataspecer/controlled-vocabulary-model";
+import { CONTROLLED_VOCABULARY_MODEL, LOCAL_PACKAGE, LOCAL_SEMANTIC_MODEL, QUERYABLE_MODEL, V1, VISUAL_MODEL } from "@dataspecer/core-v2/model/known-models";
+import { getSemanticModelMainEntity, isMainSemanticModelEntity, isSemanticModelClass, isSemanticModelGeneralization, isSemanticModelRelationship, SemanticModelEntity, type MainSemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
 import { isModelProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
-import { CONTROLLED_VOCABULARY_MODEL, LOCAL_PACKAGE, LOCAL_SEMANTIC_MODEL, VISUAL_MODEL, QUERYABLE_MODEL, V1, RDFS_MODEL } from "@dataspecer/core-v2/model/known-models";
-import { controlledVocabulariesToDcatCatalog, controlledVocabularyCatalogIri, type ControlledVocabulary } from "@dataspecer/controlled-vocabulary-model";
-import { isMainSemanticModelEntity, isSemanticModelClass, isSemanticModelGeneralization, isSemanticModelRelationship, SemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
 import { withAbsoluteIri } from "@dataspecer/core-v2/semantic-model/utils";
 import { LanguageString, type CoreResource } from "@dataspecer/core/core/core-resource";
 import { DataSpecificationArtefact } from "@dataspecer/core/data-specification/model/data-specification-artefact";
 import type { EntityRecord } from "@dataspecer/core/entity-model";
 import { HttpFetch } from "@dataspecer/core/io/fetch/fetch-api";
-import type { Transaction } from "@dataspecer/core/operation";
 import { StreamDictionary } from "@dataspecer/core/io/stream/stream-dictionary";
+import type { Transaction } from "@dataspecer/core/operation";
+import type { PackageEntity, ProjectModelEntity } from "@dataspecer/core/project-model";
 import { generatorConfigurationToRdf } from "@dataspecer/data-specification-vocabulary/generator-configuration";
 import {
   DSV_APPLICATION_PROFILE_TYPE,
@@ -22,10 +27,12 @@ import {
   type VocabularySpecificationDocument,
 } from "@dataspecer/data-specification-vocabulary/specification-description";
 import { structureModelToRdf } from "@dataspecer/data-specification-vocabulary/structure-model";
-import type { ProjectModelEntity, PackageEntity } from "@dataspecer/core/project-model";
-import { canonicalizeIds, garbageCollect } from "@dataspecer/structure-model";
+import { generateVisualModelSvg, resolveDiagramConfig, type SvgRenderOptions } from "@dataspecer/diagram";
+import { isRdfsSnapshot } from "@dataspecer/rdfs/semantic-model";
+import { canonicalizeIds, garbageCollectProfileModel, garbageCollectStructureModel } from "@dataspecer/structure-model";
+import { generateSemanticModelVisualModel, prepareDiagramRendering } from "./diagram.ts";
 import { ModelDescription, type StructureModelDescription } from "./model.ts";
-import { DefaultShaclConfiguration, DefaultShaclFileKey, ShaclV2Configurator } from "./shacl-v2.ts";
+import { DefaultShaclFileKey, resolveShaclConfig } from "@dataspecer/shacl-v2";
 import {
   generateDsvApplicationProfile,
   generateHtmlDocumentation,
@@ -36,8 +43,9 @@ import {
   isModelVocabulary,
 } from "./utils.ts";
 import { artefactToDsv } from "./v1/artefact-to-dsv.ts";
-import { MainEntity as RdfsModelMainEntity } from "@dataspecer/model-store/implementation";
-import { generateApplicationProfileSvg } from "./application-profile-diagram.ts";
+import { pathRelative } from "@dataspecer/core/core/utilities/path-relative";
+import { resolveSpecificationUrls, type SpecificationUrls, type SpecificationUrlOverride } from "./specification-urls.ts";
+import { expandSpecificationConfiguration } from "./expand-specification-configuration.ts";
 
 /**
  * Id under which the project model (the package hierarchy) is stored in the
@@ -99,6 +107,12 @@ export interface GenerateSpecificationContext {
 
   fetch: HttpFetch;
 
+  /** Instance defaults, overridden by persisted specification configuration. */
+  configurationDefaults?: ConfigurationChain<AllConfiguration>;
+
+  specificationUrls?: Record<string, SpecificationUrls>;
+  specificationUrlOverrides?: Record<string, SpecificationUrlOverride>;
+
   // todo Following properties are temporary to support the old API.
 
   v1Context?: any;
@@ -110,49 +124,18 @@ export interface GenerateSpecificationContext {
  * Additional configuration for generating the specification.
  */
 export interface GenerateSpecificationOptions {
+  configurationOverrides?: ConfigurationChain<AllConfiguration>;
+
   /**
    * Generate only a single file specified by this local path.
    */
   singleFilePath?: string;
 
   /**
-   * String that will be appended to the generated file paths.
-   * @example ?specification=iri
-   */
-  queryParams?: string;
-
-  /**
    * Whether to generate output to a subdirectory.
    * Must end with a slash.
    */
   subdirectory?: string;
-}
-
-/**
- * Writes a DCAT catalog of every controlled vocabulary model found in
- * `projectModel` to `fileName`. Returns whether anything was written - false
- * when there are no controlled vocabularies in the project, in which case
- * the caller should not register the file anywhere.
- */
-async function writeDcatCatalog(
-  projectModel: Record<string, ProjectModelEntity>,
-  allModels: Record<string, EntityRecord>,
-  writeFile: (path: string, data: string) => Promise<void>,
-  fileName: string,
-  catalogIri: string,
-): Promise<boolean> {
-  const vocabularies = Object.values(projectModel)
-    .filter((entity) => entity.modelType === CONTROLLED_VOCABULARY_MODEL)
-    .map((entity) => allModels[entity.id]?.[entity.id] as ControlledVocabulary | undefined)
-    .filter((vocabulary): vocabulary is ControlledVocabulary => vocabulary !== undefined);
-
-  if (vocabularies.length === 0) {
-    return false;
-  }
-
-  const catalog = await controlledVocabulariesToDcatCatalog(catalogIri, vocabularies);
-  await writeFile(fileName, catalog);
-  return true;
 }
 
 /**
@@ -170,15 +153,18 @@ async function writeDcatCatalog(
  *    models: await getModelsForPackage(packageIri, resourceModel),
  *    output: streamDictionary,
  *    fetch: httpFetch,
- *  }, {
- *    queryParams,
  *  });
  */
 export async function generateSpecification(packageId: string, context: GenerateSpecificationContext, options: GenerateSpecificationOptions = {}): Promise<void> {
   const subdirectory = options.subdirectory ?? "";
-  const queryParams = options.queryParams ?? "";
+  const configurationChain = expandSpecificationConfiguration([
+    ...context.configurationDefaults ?? [],
+    ...getSpecificationConfigurationChain(packageId, context.models),
+    ...options.configurationOverrides ?? [],
+  ]);
 
-  const allModels = context.models;
+  const { cleanupSemanticModelForStructures, publicBaseUrl } = resolveDataSpecificationConfig(configurationChain);
+  const allModels = { ...context.models };
   const projectModel = (allModels[PROJECT_MODEL_ID] ?? {}) as Record<string, ProjectModelEntity>;
 
   const rootPackageEntity = projectModel[packageId] as PackageEntity | undefined;
@@ -193,8 +179,10 @@ export async function generateSpecification(packageId: string, context: Generate
   const prefixMap = {} as Record<string, string>;
 
   // Find all models recursively and store them with their metadata
-  const modelDescriptions = [] as ModelDescription[];
+  const modelDescriptions: (ModelDescription & { id: string })[] = [];
   const primaryStructureModels = [] as StructureModelDescription[];
+  const specificationUrls = { ...context.specificationUrls };
+  const semanticModelSpecifications = new Map<string, { packageId: string; iri: string; title: LanguageString }>();
   // Maps each controlled vocabulary model to the package that is its direct parent
   // In case of nested packages we want to serialize the CVs scoped to the directly owning package
   // Mapping allows matching references to the CVs across borders of nested packages
@@ -210,11 +198,40 @@ export async function generateSpecification(packageId: string, context: Generate
       throw new Error("Package does not exist.");
     }
     const children = getSubModelEntities(projectModel, packageIri);
+    const configuration = resolveDataSpecificationConfig(expandSpecificationConfiguration([
+      ...context.configurationDefaults ?? [],
+      ...getSpecificationConfigurationChain(packageIri, allModels),
+      ...options.configurationOverrides ?? [],
+    ]));
+    specificationUrls[packageIri] ??= resolveSpecificationUrls({
+      publicBaseUrl: configuration.publicBaseUrl,
+      documentationUrl: (pckgEntity as any).documentBaseUrl,
+      ...context.specificationUrlOverrides?.[packageIri],
+    });
+    const publicationUrls = resolveSpecificationUrls({ publicBaseUrl: configuration.publicBaseUrl });
     const semanticModels = children.filter((r) => r.modelType === LOCAL_SEMANTIC_MODEL);
     for (const semanticModel of semanticModels) {
-      const modelEntities = allModels[semanticModel.id] ?? {};
-      const mainEntity = modelEntities[semanticModel.id];
+      let modelEntities = allModels[semanticModel.id] ?? {};
+      const mainEntity = modelEntities[semanticModel.id] as MainSemanticModelEntity | undefined;
+      const isSourced = !!mainEntity?.source;
+      const isPrimary = isRoot && !isSourced;
+      const isProfile = isModelProfile(modelEntities);
+      if (cleanupSemanticModelForStructures && isPrimary && isProfile) {
+        const structures = Object.fromEntries(children
+          .filter(model => model.modelType === V1.PSM)
+          .map(model => [model.id, allModels[model.id] ?? {}]));
+        modelEntities = garbageCollectProfileModel(modelEntities, structures);
+        // All artifact generators see the same cleaned primary profile; other models stay intact.
+        allModels[semanticModel.id] = modelEntities;
+      }
       const baseIri = mainEntity && isMainSemanticModelEntity(mainEntity) ? mainEntity.baseIri ?? null : null;
+      if (!isSourced) {
+        semanticModelSpecifications.set(semanticModel.id, {
+          packageId: packageIri,
+          iri: baseIri || publicationUrls.artifactUrl(isProfile ? "profile" : "vocabulary"),
+          title: pckgEntity.label ?? semanticModel.label ?? {},
+        });
+      }
       const entities = Object.fromEntries(Object.entries(modelEntities).filter(([id]) => id !== semanticModel.id));
 
       const modelName = semanticModel.label?.en ?? semanticModel.label?.cs;
@@ -225,8 +242,8 @@ export async function generateSpecification(packageId: string, context: Generate
       modelDescriptions.push({
         id: semanticModel.id,
         entities: Object.fromEntries(Object.entries(entities).map(([id, entity]) => [id, withAbsoluteIri(entity as SemanticModelEntity, baseIri ?? undefined)])),
-        isPrimary: isRoot,
-        documentationUrl: (pckgEntity as any).documentBaseUrl ?? null,
+        isPrimary,
+        documentationUrl: null,
         baseIri,
         title: semanticModel.label,
       });
@@ -242,19 +259,6 @@ export async function generateSpecification(packageId: string, context: Generate
       modelDescriptions.push({
         id: sgovModel.id,
         entities: entities,
-        isPrimary: false,
-        documentationUrl: null,
-        baseIri: null,
-        title: null,
-      });
-    }
-    const pimModels = children.filter((r) => r.modelType === RDFS_MODEL);
-    for (const pimModel of pimModels) {
-      const modelEntities = allModels[pimModel.id] ?? {};
-      const entities = Object.fromEntries(Object.entries(modelEntities).filter(([id]) => id !== pimModel.id)) as Record<string, SemanticModelEntity>;
-      modelDescriptions.push({
-        id: pimModel.id,
-        entities,
         isPrimary: false,
         documentationUrl: null,
         baseIri: null,
@@ -337,6 +341,17 @@ export async function generateSpecification(packageId: string, context: Generate
    */
 
   /**
+   * Currently we have hardcoded supported languages
+   */
+  const languages = ["en", "cs"];
+
+  /**
+   * Use this to generate multilingual files that will match later.
+   */
+  const langPlaceholder = "%%lang%%";
+  const replaceLang = (text: string, lang: string) => text.replaceAll(langPlaceholder, lang);
+
+  /**
    * Global generator configuration for this specification.
    */
   let generatorConfiguration: Record<string, any> = {};
@@ -346,30 +361,11 @@ export async function generateSpecification(packageId: string, context: Generate
     generatorConfiguration = (getModelBlobData(allModels, generatorConfigurationModel.id) ?? {}) as Record<string, unknown>;
   }
 
-  /**
-   * Base URL for all generated files for this specification. This is the root.
-   *
-   * Ends with a slash.
-   *
-   * @todo Since vocabularies and APs did not need this at all, we used "/".
-   * @todo We need to normalize the path so that domains only do not end with slash.
-   */
-  let baseUrl = generatorConfiguration["data-specification"]?.["publicBaseUrl"] ?? "/";
-  if (!baseUrl.endsWith("/")) {
-    baseUrl += "/";
-  }
-
-  const mainModelBaseIri = modelDescriptions.find((m) => m.isPrimary)?.baseIri ?? "";
-  let baseIri = mainModelBaseIri;
-  if (baseIri.endsWith("#")) {
-    baseIri = baseIri.substring(0, baseIri.length - 1);
-  }
-  if (!baseIri.endsWith("/")) {
-    baseIri += "/";
-  }
-  if (baseIri.length === 0) {
-    baseIri = baseUrl;
-  }
+  const urls = specificationUrls[packageId]!;
+  const mainModelBaseIri = modelDescriptions.find((m) => m.isPrimary)?.baseIri?.replace(/#$/, "");
+  const baseIri = mainModelBaseIri
+    ? mainModelBaseIri.replace(/\/?$/, "/")
+    : resolveSpecificationUrls({ publicBaseUrl }).baseUrl;
 
   // Each controlled vocabulary is referenced by the IRI of the catalog owned
   // by its own package - not necessarily this specification's own catalog,
@@ -383,47 +379,38 @@ export async function generateSpecification(packageId: string, context: Generate
   // directly owns, mirroring how it never duplicates a nested specification's
   // own class profiles either. Other CVs it references (owned by a nested
   // specification) are resolved via controlledVocabularyCatalogIris above,
-  // but described in full only in that nested specification's own dsv.ttl -
-  // or, project-wide, in the standalone controlled_vocabulary_catalog.ttl.
+  // but described in full only in that nested specification's own dsv.ttl.
   const ownCatalogIri = controlledVocabularyCatalogIri(baseIri, packageId);
   const vocabulariesToEmbed = Array.from(controlledVocabularyOwningPackage.entries())
     .filter(([, ownerPackageId]) => ownerPackageId === packageId)
     .map(([cvModelId]) => allModels[cvModelId]?.[cvModelId] as ControlledVocabulary | undefined)
     .filter((vocabulary): vocabulary is ControlledVocabulary => vocabulary !== undefined);
 
-  /**
-   * Whether we are generating in the "production mode" or in the "preview
-   * mode". In the production mode, we want to use relative IRIs in order to
-   * make images and other resources work.
-   */
-  const isPreviewMode = queryParams && queryParams.length > 0;
-
   // Get used vocabularies
 
   const usedVocabularies: ExternalSpecification[] = [];
 
   for (const entity of subResources) {
-    if (entity.modelType === RDFS_MODEL) {
-      const data = (getModelBlobData(allModels, entity.id) ?? {}) as RdfsModelMainEntity;
-      for (const url of data.urls ?? []) {
-        usedVocabularies.push({
-          url: url,
-          title: data.label ?? entity.label ?? undefined,
-        } satisfies ExternalSpecification);
+    if (entity.modelType === LOCAL_SEMANTIC_MODEL) {
+      const main = getSemanticModelMainEntity(allModels[entity.id] ?? {});
+      if (isRdfsSnapshot(main?.source)) {
+        for (const url of main.source.urls) {
+          usedVocabularies.push({ url, title: main.label ?? entity.label } satisfies ExternalSpecification);
+        }
       }
     }
     if (entity.modelType === LOCAL_PACKAGE) {
-      // We need to obtain IRI of the application profile/vocabulary which is the base IRI of the semantic model.
-
-      const importedPackageChildren = getSubModelEntities(projectModel, entity.id);
-      const semanticModel = importedPackageChildren.find((m) => m.modelType === LOCAL_SEMANTIC_MODEL);
-      if (semanticModel) {
-        const data = getModelBlobData(allModels, semanticModel.id) as any;
-        const baseIri = data?.baseIri ?? "";
+      const targetUrls = specificationUrls[entity.id]!;
+      const url = "importedFromUrl" in entity && typeof entity.importedFromUrl === "string"
+        ? entity.importedFromUrl
+        : targetUrls.documentationUrl(`${langPlaceholder}/index.html`);
+      for (const child of getSubModelEntities(projectModel, entity.id)) {
+        const specification = semanticModelSpecifications.get(child.id);
+        if (!specification) continue;
         usedVocabularies.push({
-          iri: baseIri,
-          url: (entity as any).importedFromUrl,
-          title: {},
+          iri: specification.iri,
+          title: specification.title,
+          url,
         });
       }
     }
@@ -465,11 +452,11 @@ export async function generateSpecification(packageId: string, context: Generate
 
   // For each model we need to decide whether it is a standalone vocabulary of application profile
   for (const model of modelDescriptions.filter((m) => m.isPrimary)) {
-    // Resource ID of the Model
-    const modelIri = model.baseIri ?? (baseIri + isModelVocabulary(model.entities) ? "vocabulary" : "profile");
+    const isProfile = isModelProfile(context.models[model.id] ?? {});
+    const { iri: modelIri, title } = semanticModelSpecifications.get(model.id)!;
     const fileName = isModelVocabulary(model.entities) ? "model.owl.ttl" : "dsv.ttl";
     // This is the physical location of the model
-    const modelUrl = baseUrl + fileName + queryParams;
+    const modelUrl = urls.artifactUrl(fileName);
 
     let modelDescription = rootPackageEntity.description as LanguageString | undefined;
     modelDescription = modelDescription ? Object.fromEntries(Object.entries(modelDescription).filter(([_, v]) => v)) : undefined;
@@ -490,7 +477,7 @@ export async function generateSpecification(packageId: string, context: Generate
 
         iri: modelIri,
 
-        title: rootPackageEntity.label ?? model.title ?? {},
+        title,
         description: modelDescription ?? {},
 
         // token: undefined,
@@ -520,7 +507,7 @@ export async function generateSpecification(packageId: string, context: Generate
     }
 
     // Process application profile model as a standalone application profile - we do not need to see additional vocabularies for it.
-    if (isModelProfile(model.entities)) {
+    if (isProfile) {
       hasApplicationProfile = true;
 
       const hasResource: ResourceDescriptor[] = [];
@@ -531,7 +518,7 @@ export async function generateSpecification(packageId: string, context: Generate
       const dsvEntry = {
         iri: modelIri,
         types: [DSV_APPLICATION_PROFILE_TYPE],
-        title: rootPackageEntity.label ?? model.title ?? {},
+        title,
         description: modelDescription ?? {},
         //token: "xxx",
         isProfileOf: [...usedVocabularies],
@@ -568,15 +555,12 @@ export async function generateSpecification(packageId: string, context: Generate
 
       // Create shacl shape(s) — one per entry in the ShaclConfiguration
       {
-        const shaclConfig = ShaclV2Configurator.merge(
-          DefaultShaclConfiguration,
-          ShaclV2Configurator.getFromObject(generatorConfiguration),
-        );
+        const shaclConfig = resolveShaclConfig(configurationChain);
         const shaclProfileExternalArtifacts: typeof externalArtifacts[keyof typeof externalArtifacts] = [];
         externalArtifacts["shacl-profile"] = shaclProfileExternalArtifacts;
         for (const [fileKey, fileConf] of Object.entries(shaclConfig.files)) {
           const shaclFileName = fileKey === DefaultShaclFileKey ? "shacl.ttl" : `shacl-${fileKey}.ttl`;
-          const shaclUrl = baseUrl + shaclFileName + queryParams;
+          const shaclUrl = urls.artifactUrl(shaclFileName);
           const shacl = await generateShaclApplicationProfile(model, modelDescriptions, modelIri, fileConf);
           await writeFile(shaclFileName, shacl);
           shaclProfileExternalArtifacts.push({ type: shaclFileName, URL: shaclUrl });
@@ -596,11 +580,12 @@ export async function generateSpecification(packageId: string, context: Generate
     // Publish the operations of the model as an LDES stream. This is a proof
     // of concept: the descriptor is not registered in the DSV metadata yet as
     // PROF has no suitable role for a change log.
-    if (isModelVocabulary(model.entities) || isModelProfile(model.entities)) {
+    if (isModelVocabulary(model.entities) || isProfile) {
       const ldesFileName = isModelVocabulary(model.entities) ? "model.owl.ldes.ttl" : "dsv.ldes.ttl";
-      const ldesUrl = baseUrl + ldesFileName + queryParams;
+      const ldesUrl = urls.artifactUrl(ldesFileName);
       // We need to use empty IRI because LDES consumers we tested require the IRI to match the URL
-      const ldes = await generateLdesOperationStream(model, modelDescriptions, modelIri, "", context.history);
+      const ldes = await generateLdesOperationStream(
+        model, modelDescriptions, modelIri, "", context.history, controlledVocabularyCatalogIris);
       await writeFile(ldesFileName, ldes);
       externalArtifacts["ldes-operations"] = [{ type: ldesFileName, URL: ldesUrl }];
       const ldesDescriptor = {
@@ -620,8 +605,8 @@ export async function generateSpecification(packageId: string, context: Generate
    * their IDs and exports them as individual Turtle files.
    */
 
-  let structureModels = primaryStructureModels.map((sm) => Object.values(sm.entities as unknown as Record<string, CoreResource>));
-  structureModels = structureModels.map((sm) => garbageCollect(sm));
+  const structureModels = primaryStructureModels.map(model =>
+    Object.values(garbageCollectStructureModel(allModels[model.id] ?? {})) as unknown as CoreResource[]);
   const processedStructureModels = canonicalizeIds(structureModels, idToIriMapping, baseIri);
 
   if (processedStructureModels.length > 0) {
@@ -629,7 +614,7 @@ export async function generateSpecification(packageId: string, context: Generate
   }
   for (const structureModel of processedStructureModels) {
     const path = structureModel.fileNamePart + "/structure.ttl";
-    const url = baseUrl + path + queryParams;
+    const url = urls.artifactUrl(path);
 
     const sm = await structureModelToRdf(structureModel.model, {});
     await writeFile(path, sm);
@@ -658,7 +643,7 @@ export async function generateSpecification(packageId: string, context: Generate
 
     const iri = baseIri + "generator-configuration#";
     const fileName = "generator-configuration.ttl";
-    const url = baseUrl + fileName + queryParams;
+    const url = urls.artifactUrl(fileName);
 
     const data = await generatorConfigurationToRdf(iri, generatorConfiguration);
     await writeFile(fileName, data);
@@ -683,98 +668,68 @@ export async function generateSpecification(packageId: string, context: Generate
     ];
   }
 
-  // Write a DCAT catalog of every controlled vocabulary in the project
-  {
-    const fileName = "controlled_vocabulary_catalog.ttl";
-    const url = baseUrl + fileName + queryParams;
-    const wrote = await writeDcatCatalog(projectModel, allModels, writeFile, fileName, ownCatalogIri);
-    if (wrote) {
-      const descriptor = {
-        iri: null,
-        url,
-
-        role: dsvMetadataWellKnown.role.vocabulary,
-        formatMime: dsvMetadataWellKnown.formatMime.turtle,
-        additionalRdfTypes: [],
-
-        conformsTo: [dsvMetadataWellKnown.conformsTo.dcat],
-      } satisfies ResourceDescriptor;
-      APHasResource?.push(descriptor);
-
-      externalArtifacts["catalog"] = [
-        ...(externalArtifacts["catalog"] ?? []),
-        {
-          type: fileName,
-          URL: url,
-        },
-      ];
-    }
-  }
-
-  // Process all SVGs. Because we do not know which svg belongs to which model,
+  // Generate all SVGs. Because we do not know which svg belongs to which model,
   // we assign all of them to all models.
-  // Also, currently SVGs are not language dependent, so we generate them to the root of the directory.
-  const visualModels = subResources.filter((r) => r.modelType === VISUAL_MODEL);
-  for (const visualModel of visualModels) {
-    const svgData = getModelBlobData(allModels, visualModel.id, "svg") as { svg: string } | undefined;
-    const svg = svgData ? svgData.svg : null;
 
-    if (svg) {
-      const resourceFileName = visualModel.id + ".svg";
-      const resourceUrl = baseUrl + resourceFileName + queryParams;
+  // Default render options for SVG generation.
+  const diagramConfiguration = resolveDiagramConfig(configurationChain);
+  const renderOptions: SvgRenderOptions = {
+    ...diagramConfiguration,
+    prefixes: { ...prefixMap, ...diagramConfiguration.prefixes },
+    language: "en",
+  };
 
-      await writeFile(resourceFileName, svg);
-      externalArtifacts["svg"] = [
-        ...(externalArtifacts["svg"] ?? []),
-        {
-          type: "svg",
-          URL: resourceUrl,
-          label: visualModel.label,
-        },
-      ];
-
-      const descriptor = {
-        iri: null,
-        url: resourceUrl,
-
-        role: dsvMetadataWellKnown.role.guidance,
-        formatMime: dsvMetadataWellKnown.formatMime.svg,
-        conformsTo: [dsvMetadataWellKnown.conformsTo.svg],
-        additionalRdfTypes: [],
-      } satisfies ResourceDescriptor;
-      allModelsHasResource.forEach((hasResource) => hasResource.push(descriptor));
+  const { diagramModels } = prepareDiagramRendering(packageId, allModels);
+  const visualModels = subResources.filter((r) => r.modelType === VISUAL_MODEL).map((model) => ({
+    id: model.id,
+    label: model.label,
+    entities: allModels[model.id] ?? {},
+  }));
+  if (visualModels.length === 0) {
+    for (const model of modelDescriptions) {
+      if (!model.isPrimary || !model.id) continue;
+      visualModels.push({
+        id: model.id,
+        label: model.title ?? {},
+        entities: await generateSemanticModelVisualModel(
+          model.id,
+          model.entities,
+          diagramModels,
+          renderOptions,
+        ),
+      });
     }
   }
 
-  if (visualModels.length === 0 && hasApplicationProfile) {
-    const applicationProfile = modelDescriptions.find((model) => model.isPrimary && isModelProfile(model.entities));
-    if (applicationProfile?.id) {
-      const svg = await generateApplicationProfileSvg(
-        packageId,
-        applicationProfile.id,
-        applicationProfile.entities,
-        allModels,
-        prefixMap,
-      );
-      const resourceFileName = packageId + ".svg";
-      const resourceUrl = baseUrl + resourceFileName + queryParams;
+  for (const visualModel of visualModels) {
+    const resourceFileName = langPlaceholder + "/" + visualModel.id + ".svg";
+    const resourceUrl = urls.artifactUrl(resourceFileName);
 
-      await writeFile(resourceFileName, svg);
-      externalArtifacts["svg"] = [
-        ...(externalArtifacts["svg"] ?? []),
-        { type: "svg", URL: resourceUrl, label: rootPackageEntity.label },
-      ];
-
-      const descriptor = {
-        iri: null,
-        url: resourceUrl,
-        role: dsvMetadataWellKnown.role.guidance,
-        formatMime: dsvMetadataWellKnown.formatMime.svg,
-        conformsTo: [dsvMetadataWellKnown.conformsTo.svg],
-        additionalRdfTypes: [],
-      } satisfies ResourceDescriptor;
-      allModelsHasResource.forEach((hasResource) => hasResource.push(descriptor));
+    // Generate SVG for each language
+    for (const lang of languages) {
+      const langRenderOptions = { ...renderOptions, language: lang };
+      const svg = generateVisualModelSvg(visualModel.entities, diagramModels, langRenderOptions);
+      await writeFile(replaceLang(resourceFileName, lang), svg);
     }
+
+    externalArtifacts["svg"] = [
+      ...(externalArtifacts["svg"] ?? []),
+      {
+        type: "svg",
+        URL: resourceUrl,
+        label: visualModel.label,
+      },
+    ];
+
+    const descriptor = {
+      iri: null,
+      url: resourceUrl,
+      role: dsvMetadataWellKnown.role.guidance,
+      formatMime: dsvMetadataWellKnown.formatMime.svg,
+      conformsTo: [dsvMetadataWellKnown.conformsTo.svg],
+      additionalRdfTypes: [],
+    } satisfies ResourceDescriptor;
+    allModelsHasResource.forEach((hasResource) => hasResource.push(descriptor));
   }
 
   // Generate HTML document
@@ -804,57 +759,78 @@ export async function generateSpecification(packageId: string, context: Generate
   // Inject other artifacts
   if (APHasResource) {
     for (const artifact of context.artifacts) {
-      const descriptor = artefactToDsv(artifact, `/${subdirectory}en/index.html`);
+      const descriptor = artefactToDsv(artifact, urls.artifactUrl("en/index.html"));
       if (descriptor) {
         APHasResource.push(descriptor);
       }
     }
   }
 
-  /**
-   * Because we generate documentation in multiple languages, we replace public
-   * URLs with the current language in order to have correct links.
-   */
-  function createLangReplacer(artefacts: DataSpecificationArtefact[]) {
-    const replacers: ((lang: string) => void)[] = [];
-
-    for (const artefact of artefacts) {
-      if (artefact.generator === "https://schemas.dataspecer.com/generator/template-artifact") {
-        const originalUrl = artefact.publicUrl!;
-        replacers.push((lang: string) => {
-          artefact.publicUrl = originalUrl.replace("/en/", "/" + lang + "/");
-        });
-      }
-    }
-
-    return (lang: string) => {
-      for (const replacer of replacers) {
-        replacer(lang);
-      }
-    }
-  }
-
-  const langReplacer = createLangReplacer(context.v1Specification.artefacts);
-
-  for (const lang of ["cs", "en"]) {
+  for (const lang of languages) {
     // Generate the DSV Metadata serialization in JSON-LD string
     // Set correct URL for the documentation
-    htmlDescriptor.url = baseUrl + lang + "/" + queryParams;
-    const dsv = await DSVMetadataToJsonLdString(specifications, {
+    const documentationUrl = urls.artifactUrl(`${lang}/index.html`);
+    htmlDescriptor.url = documentationUrl;
+    const localizedSpecifications = specifications.map((specification) => ({
+      ...specification,
+      isProfileOf: specification.isProfileOf.map((profile) => ({
+        ...profile,
+        url: replaceLang(profile.url, lang),
+      })),
+      resources: specification.resources.map((resource) => ({
+        ...resource,
+        url: replaceLang(resource.url, lang),
+      })),
+    }));
+    const localizedExternalArtifacts = Object.fromEntries(
+      Object.entries(externalArtifacts).map(([type, artifacts]) => [
+        type,
+        artifacts.map((artifact) => ({
+          ...artifact,
+          URL: replaceLang(artifact.URL, lang),
+        })),
+      ]),
+    );
+    const dsv = await DSVMetadataToJsonLdString(localizedSpecifications, {
       rootHtmlDocumentIri: htmlDescriptor.iri,
       space: 2,
-      useAbsoluteUrls: false, // !isPreviewMode,
+      useAbsoluteUrls: false,
     });
 
-    langReplacer(lang);
+    for (const [id, specification] of Object.entries(context.v1Context?.specifications ?? {})) {
+      const targetUrls = specificationUrls[id];
+      if (!targetUrls) {
+        continue;
+      }
+      for (const artifact of (specification as { artefacts: DataSpecificationArtefact[] }).artefacts) {
+        if (artifact.generator === "https://schemas.dataspecer.com/generator/template-artifact") {
+          artifact.publicUrl = id === packageId ? documentationUrl : targetUrls.documentationUrl(`${lang}/index.html`);
+        }
+      }
+    }
+
+    const localizedModels = modelDescriptions.map((model) => {
+      const owner = semanticModelSpecifications.get(model.id)?.packageId;
+      const targetUrls = owner ? specificationUrls[owner] : undefined;
+      return targetUrls ? {
+        ...model,
+        documentationUrl: pathRelative(
+          documentationUrl,
+          owner === packageId ? documentationUrl : targetUrls.documentationUrl(`${lang}/index.html`),
+          owner !== packageId && !targetUrls.preferRelativeLinking,
+        ),
+        preferDocumentationUrl: targetUrls.hasBaseUrlOverride,
+      } : model;
+    });
 
     const documentation = context.output.writePath(`${subdirectory}${lang}/index.html`);
     await documentation.write(
       await generateHtmlDocumentation(
         { data: getModelBlobData(allModels, packageId), label: rootPackageEntity.label },
-        modelDescriptions,
-        { externalArtifacts, dsv, language: lang, prefixMap },
+        localizedModels,
+        { externalArtifacts: localizedExternalArtifacts, dsv, language: lang, prefixMap },
         context,
+        configurationChain,
       ),
     );
     await documentation.close();

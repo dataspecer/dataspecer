@@ -155,15 +155,21 @@
   }
 }
 
+/* Keep fixed toasts aligned while the dialog scroll lock hides the scrollbar. */
+[data-sonner-toaster][data-x-position="right"] {
+  margin-right: var(--removed-body-scroll-bar-size, 0px);
+}
+
 @layer base {
-  html {
+  /* html {
     overflow-y: scroll;
   }
-
-  /* Let the scroll lock compensate for the scrollbar it removes. */
   html:has(body[data-scroll-locked]) {
     overflow-y: hidden;
   }
+  body[data-scroll-locked] {
+    overflow: clip !important;
+  } */
 
   * {
     @apply border-border;

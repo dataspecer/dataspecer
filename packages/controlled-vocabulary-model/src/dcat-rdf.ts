@@ -81,7 +81,7 @@ export function writeControlledVocabularyCatalogQuads(
       }
     }
     if (vocabulary.references) {
-      // Links this metadata record to the vocabulary it describes 
+      // Links this metadata record to the vocabulary it describes
       // - its skos:ConceptScheme when the vocabulary conforms to SKOS,
       // otherwise its main download or documentation URL.
       writer.addQuad(datasetIri, DCT.references, IRI(vocabulary.references));
@@ -105,39 +105,6 @@ export function writeControlledVocabularyCatalogQuads(
     }
     writer.addQuad(datasetIri, DCAT.distribution, writer.blank(distributionQuads));
   }
-}
-
-/**
- * Serializes a project's controlled vocabularies as a standalone DCAT
- * catalog in Turtle. Each vocabulary becomes a dcat:Dataset - metadata entry
- * about the CV. dct:references points to the CV's skos:ConceptScheme,
- * or to its main download/documentation URL when the CV does not conform to SKOS.
- * dct:conformsTo skos marks the CVs that do conform to SKOS.
- */
-export function controlledVocabulariesToDcatCatalog(
-  catalogIri: string,
-  vocabularies: ControlledVocabulary[],
-): Promise<string> {
-  const writer = new N3.Writer({
-    prefixes: {
-      rdf: RDF_PREFIX,
-      dct: DCT_PREFIX,
-      dcat: DCAT_PREFIX,
-      sh: SHACL_PREFIX,
-    },
-  });
-
-  writeControlledVocabularyCatalogQuads(writer, catalogIri, vocabularies);
-
-  return new Promise((resolve, reject) => {
-    writer.end((error, result) => {
-      if (error) {
-        reject(error);
-      } else {
-        resolve(result);
-      }
-    });
-  });
 }
 
 /**

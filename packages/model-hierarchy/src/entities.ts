@@ -18,8 +18,8 @@ interface BaseModelHierarchyEntity extends Entity {
   id: ModelIdentifier;
 
   /**
-   * Type of the model from the project model. You can use this to determine if
-   * this is RDFS model, SGOV model, or regular semantic model.
+   * Type of the model from the project model. Imported semantic vocabularies
+   * are distinguished by the source on their main entity.
    */
   modelType: string;
 
@@ -99,6 +99,12 @@ export interface SpecificationHierarchyEntity extends BaseModelHierarchyEntity {
    * Transitive dependencies are represented by the referenced specifications.
    */
   usedExternalSpecifications: ModelIdentifier[];
+
+  /**
+   * Direct child specifications explicitly listed in the package's reusedProjects.
+   * These also appear in usedExternalSpecifications as ordinary dependencies.
+   */
+  reusedProjects: ModelIdentifier[];
 
   // todo: list of structure models as a future work
 }

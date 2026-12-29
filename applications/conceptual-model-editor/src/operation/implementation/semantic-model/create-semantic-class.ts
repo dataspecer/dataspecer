@@ -15,29 +15,18 @@ import {
   CmeOperationResult,
 } from "../../operation";
 import {
-  cmeOperationExecutorRegistry
-} from "../../operation-registry";
-import {
   executeCreateSemanticOperation,
   findSemanticModel,
 } from "../operation-utilities";
 
-/**
- * The returned arguments carry the result type,
- * so the executor returns {@link CreateSemanticClassResult}.
- */
-export function createSemanticClassOperation(
-  args: Omit<CreateSemanticClassArguments, "type">,
-): CmeOperation<CreateSemanticClassArguments, CreateSemanticClassResult> {
-  return {
-    type: CreateSemanticClassType,
-    ...args,
-  };
-}
-
 interface CreateSemanticClassArguments extends CmeOperationArguments {
 
   type: typeof CreateSemanticClassType;
+
+  /**
+   * Identifier of the created entity.
+   */
+  identifier: EntityDsIdentifier;
 
   semanticModel: ModelDsIdentifier;
 
@@ -48,6 +37,8 @@ interface CreateSemanticClassArguments extends CmeOperationArguments {
   description: LanguageString | null;
 
   externalDocumentationUrl: string | null;
+
+  order: string | null;
 
 }
 
@@ -61,26 +52,40 @@ interface CreateSemanticClassResult
 
 }
 
-cmeOperationExecutorRegistry.register(
-  CreateSemanticClassType,
-  createSemanticClassOperation,
-  { execute: createSemanticClassExecutor },
-)
+/**
+ * The returned arguments carry the result type,
+ * so the executor returns {@link CreateSemanticClassResult}.
+ */
+export const createSemanticClassOperation: CmeOperation<
+  CreateSemanticClassArguments, CreateSemanticClassResult,
+  Omit<CreateSemanticClassArguments, "type" | "identifier">> = {
+  metadata: {
+    type: CreateSemanticClassType,
+  },
+  create: (context, parameters) => ({
+    type: CreateSemanticClassType,
+    ...parameters,
+    identifier: context.createEntityIdentifier(parameters.semanticModel),
+  }),
+  execute: createSemanticClassExecutor,
+};
 
 /**
  * @throws DataspecerError
  */
-export async function createSemanticClassExecutor(
+async function createSemanticClassExecutor(
   context: CmeExecutionContext,
   args: CreateSemanticClassArguments,
 ): Promise<CreateSemanticClassResult> {
   const model = findSemanticModel(context, args.semanticModel);
 
   const operation = createClass({
+    id: args.identifier,
     iri: args.iri,
     name: args.name ?? undefined,
     description: args.description ?? undefined,
     externalDocumentationUrl: args.externalDocumentationUrl ?? null,
+    order: args.order ?? undefined,
   });
 
   const result = await executeCreateSemanticOperation(model, operation);

@@ -15,6 +15,8 @@ export class JsonSchemaDefinition {
 
   description: string | null = null;
 
+  examples: string[] = [];
+
   anyOf: JsonSchemaDefinition[] = [];
   oneOf: JsonSchemaDefinition[] = [];
   allOf: JsonSchemaDefinition[] = [];
@@ -46,8 +48,6 @@ export class JsonSchemaObject extends JsonSchemaDefinition {
   properties: { [name: string]: JsonSchemaDefinition } = {};
 
   required: string[] = [];
-
-  examples: string[] = [];
 
   objectExamples: object[] = [];
 
@@ -141,7 +141,12 @@ export class JsonSchemaString extends JsonSchemaDefinition {
 
   pattern: string | null = null;
 
-  examples: string[] = [];
+  /**
+   * Id of the controlled vocabulary whose pattern the string is matched against.
+   * Null when the pattern does not come from a controlled vocabulary.
+   * It is not a part of the written schema, documentation uses it.
+   */
+  controlledVocabularyId: string | null = null;
 
   constructor(format: string | null) {
     super(JsonSchemaString.TYPE);

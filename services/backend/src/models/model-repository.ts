@@ -1,6 +1,7 @@
-import { LOCAL_PACKAGE, LOCAL_SEMANTIC_MODEL, RDFS_MODEL } from "@dataspecer/core-v2/model/known-models";
-import type { LanguageString } from "@dataspecer/core-v2/semantic-model/concepts";
+import { LOCAL_PACKAGE, LOCAL_SEMANTIC_MODEL } from "@dataspecer/core-v2/model/known-models";
+import type { LanguageString, MainSemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
 import { diffEntities, type Entity, type EntityRecord } from "@dataspecer/core/entity-model";
+import { remapIds, remapModels } from "@dataspecer/core/model/clone";
 import {
   createUpdateEntityOperation,
   isSetEntityOperation,
@@ -12,7 +13,6 @@ import {
   type Transaction,
   type UndoOperation,
 } from "@dataspecer/core/operation";
-import type { MainEntity } from "@dataspecer/model-store/implementation";
 import {
   createCreateModelOperation,
   createCreateProjectOperation,
@@ -21,14 +21,17 @@ import {
   isCreateProjectOperation,
   isRemoveModelOperation,
   type PackageEntity,
+  type ProjectModelEntity,
 } from "@dataspecer/core/project-model";
 import { v4 as uuidv4 } from "uuid";
 import configuration from "../configuration.ts";
+import { createStoredModelIdMapping, renewTransactionIds } from "./clone.ts";
 import { composeModelId, PROJECT_MODEL_ID, splitModelId } from "./model-id.ts";
 import {
   applyOperationsToModelEntities,
   applyUndoOperationToModels,
   diffModelEntitiesToOperations,
+  diffModelStates,
   entityChangesToEvents,
   groupTransactionOperations,
   type UndoHistoryTransaction,
@@ -39,6 +42,7 @@ import type { BaseResource, Package, ResourceModel } from "./resource-model.ts";
 import type { HistoryTransaction, TransactionEvents, TransactionModel, TransactionWithEvents } from "./transaction-model.ts";
 import type { ModelIdentifier } from "@dataspecer/core/model";
 import { deepEqual } from "@dataspecer/utilities";
+import { getSemanticModelMetadata } from "@dataspecer/core-v2/semantic-model";
 
 /** Package that all projects are created directly under. */
 const PROJECT_ROOT_IRI = configuration.localRootIri;
@@ -108,6 +112,88 @@ export class ModelRepository implements ModelRepositoryType {
   constructor(resourceModel: ResourceModel, transactionModel: TransactionModel) {
     this.resourceModel = resourceModel;
     this.transactionModel = transactionModel;
+  }
+
+  /**
+   * Clones the owned resource tree of a top-level project. Reused projects
+   * are referenced by the package stores and remain outside the selection.
+   */
+  async cloneProject(
+    sourceId: ModelIdentifier,
+    options: { includeHistory?: boolean; label?: LanguageString } = {},
+  ): Promise<Package | "not-found" | "not-project"> {
+    const source = await this.resourceModel.getResource(sourceId);
+    if (!source) {
+      return "not-found";
+    }
+    if (source.types[0] !== LOCAL_PACKAGE || await this.resourceModel.getParentIri(sourceId) !== PROJECT_ROOT_IRI) {
+      return "not-project";
+    }
+
+    const history = options.includeHistory ? await this.transactionModel.getBranchTransactions(sourceId) : [];
+    const project = await buildProjectModelEntities(sourceId, iri => this.resourceModel.getPackage(iri));
+    const models: Record<ModelIdentifier, EntityRecord> = { [PROJECT_MODEL_ID]: project };
+    const storesToCopy = new Map<ModelIdentifier, unknown>();
+    for (const [iri, entity] of Object.entries(project)) {
+      models[iri] = {};
+      for (const [storeName, data] of await this.resourceModel.getResourceStores(iri)) {
+        const modelId = composeModelId(iri, storeName);
+        const entities = deserializeStoredModel(modelId, entity.modelType, data) ?? {};
+        models[modelId] = entities;
+        // A snapshot diff emits no operations for an empty store.
+        if (history.length > 0 || Object.keys(entities).length === 0) {
+          storesToCopy.set(modelId, data);
+        }
+      }
+    }
+
+    const mapping = createStoredModelIdMapping(models, history);
+    // With history, copy the persisted stores directly. This also preserves
+    // data outside the entities, such as embedded PSM operation logs.
+    const copy = remapModels(mapping, history.length > 0 ? { [PROJECT_MODEL_ID]: project } : models, history);
+    const projectId = mapping.get(sourceId)!;
+    const clonedProject = copy.models[PROJECT_MODEL_ID] as EntityRecord<ProjectModelEntity>;
+    for (const iri of Object.keys(clonedProject)) {
+      if (await this.resourceModel.getResource(iri)) {
+        throw new Error(`Cannot clone resource "${iri}" because it already exists.`);
+      }
+    }
+
+    try {
+      if (copy.transactions.length === 0) {
+        if (options.label !== undefined) {
+          clonedProject[projectId]!.label = options.label;
+        }
+        const operations = diffModelStates({}, copy.models, { useGenericOperations: true });
+        await this.applyTransactions(projectId, [{ id: uuidv4(), operations }]);
+      } else {
+        // Legacy histories can be incomplete, so the snapshot and the log
+        // are copied independently.
+        await this.applyProjectStructure(projectId, {}, clonedProject);
+        renewTransactionIds(copy.transactions);
+        await this.transactionModel.createTransactions(projectId, copy.transactions);
+        if (options.label !== undefined && !deepEqual(options.label, clonedProject[projectId]!.label)) {
+          await this.applyTransactions(projectId, [{
+            id: uuidv4(),
+            operations: [{ modelId: PROJECT_MODEL_ID, operation: createUpdateEntityOperation(projectId, { label: options.label }) }],
+          }]);
+        }
+      }
+
+      for (const [modelId, data] of storesToCopy) {
+        const { iri, storeName } = splitModelId(mapping.get(modelId)!);
+        await this.resourceModel.setResourceStoreJson(iri, remapIds(mapping, data), storeName);
+      }
+      for (const iri of Object.keys(project)) {
+        await this.resourceModel.copyResourceMetadata(iri, mapping.get(iri)!, mapping, iri === sourceId ? options.label : undefined);
+      }
+      return (await this.getPackage(projectId))!;
+    } catch (error) {
+      if (await this.resourceModel.getResource(projectId)) {
+        await this.resourceModel.deleteResource(projectId);
+      }
+      throw error;
+    }
   }
 
   /**
@@ -433,9 +519,17 @@ export class ModelRepository implements ModelRepositoryType {
           } = (isUpdateEntityOperation(operation) ? operation.update : operation.entity) as Record<string, unknown> & {
             id: string;
           };
-          if ((await this.resourceModel.getResource(entityId)) === null) {
+          const resource = await this.resourceModel.getResource(entityId);
+          if (resource === null) {
             console.warn(`Cannot update metadata of resource "${entityId}" via the project model because it does not exist. The operation is only recorded.`);
             continue;
+          }
+          if (isSetEntityOperation(operation)) {
+            for (const key of Object.keys(resource.userMetadata)) {
+              if (!(key in userMetadata)) {
+                userMetadata[key] = undefined;
+              }
+            }
           }
           await this.resourceModel.updateResource(entityId, userMetadata);
           // Only the user metadata reaches the resource, so that is also all
@@ -548,7 +642,7 @@ export class ModelRepository implements ModelRepositoryType {
     }
   }
 
-  /** Keeps the resource metadata cache aligned with the semantic model label. */
+  /** Keeps the resource metadata cache aligned with the semantic model label and source. */
   private async synchronizeSemanticModelMetadata(modelId: string, modelType: string, entities: EntityRecord): Promise<void> {
     const { iri, storeName } = splitModelId(modelId);
     if (modelType !== LOCAL_SEMANTIC_MODEL || storeName !== "model") {
@@ -556,14 +650,14 @@ export class ModelRepository implements ModelRepositoryType {
     }
 
     const resource = await this.resourceModel.getResource(iri);
-    const mainEntity = entities[iri] as (Entity & { label?: LanguageString }) | undefined;
-    if (resource === null || mainEntity === undefined) {
+    const metadata = getSemanticModelMetadata(entities, iri);
+    if (resource === null || metadata === null) {
       return;
     }
 
-    const label = mainEntity.label ?? {};
-    if (!deepEqual(resource.userMetadata.label ?? {}, label)) {
-      await this.resourceModel.updateResource(iri, { label });
+    const { label, source } = metadata;
+    if (!deepEqual(resource.userMetadata.label ?? {}, label) || !deepEqual(resource.userMetadata.source, source)) {
+      await this.resourceModel.updateResource(iri, { label, source });
     }
   }
 
@@ -587,20 +681,47 @@ export class ModelRepository implements ModelRepositoryType {
     }
 
     const workingStates: Record<string, EntityRecord> = {};
+    const removedResources = new Set<string>();
     const transactionsWithEvents = await this.buildTransactionsWithEvents(transactions, async (modelId, operations) => {
-      if (modelId === PROJECT_MODEL_ID) {
-        // TODO: Project model operations (model creation/removal) are only
-        // recorded on the evolution branch without events; whatever applies
-        // or merges the evolution must interpret them itself.
+      if (modelId !== PROJECT_MODEL_ID && removedResources.has(splitModelId(modelId).iri)) {
         return null;
       }
-
-      const { modelType, isBlob } = await this.getEventModelType(modelId);
-      const previousEntities = workingStates[modelId] ?? baseStates[modelId] ?? {};
+      const { modelType, isBlob } = modelId === PROJECT_MODEL_ID
+        ? { modelType: "", isBlob: false }
+        : await this.getEventModelType(modelId, workingStates[PROJECT_MODEL_ID] ?? baseStates[PROJECT_MODEL_ID]);
+      const previousEntities = workingStates[modelId] ?? baseStates[modelId]
+        ?? (modelId === PROJECT_MODEL_ID ? await buildProjectModelEntities(projectIri, (iri) => this.resourceModel.getPackage(iri)) : {});
       const nextEntities = applyOperationsToModelEntities(modelId, modelType, previousEntities, operations);
       workingStates[modelId] = nextEntities;
 
-      return [{ modelId, previousEntities, nextEntities, isBlob }];
+      const contributions: ModelEventsContribution[] = [{ modelId, previousEntities, nextEntities, isBlob }];
+      if (modelId === PROJECT_MODEL_ID) {
+        for (const iri of Object.keys(nextEntities)) {
+          removedResources.delete(iri);
+        }
+        for (const iri of Object.keys(previousEntities)) {
+          if (nextEntities[iri] !== undefined) {
+            continue;
+          }
+          removedResources.add(iri);
+          const resource = await this.resourceModel.getResource(iri);
+          const removedModelIds = new Set([iri, ...Object.keys(resource?.dataStores ?? {}).map((storeName) => composeModelId(iri, storeName))]);
+          for (const stateModelId of new Set([...Object.keys(baseStates), ...Object.keys(workingStates)])) {
+            if (splitModelId(stateModelId).iri === iri) {
+              removedModelIds.add(stateModelId);
+            }
+          }
+          for (const removedModelId of removedModelIds) {
+            const entities = workingStates[removedModelId] ?? baseStates[removedModelId] ?? await this.getModelEntities(removedModelId) ?? {};
+            workingStates[removedModelId] = {};
+            // Deletion has an explicit empty up state, including for blobs
+            // and named stores whose snapshots disappear with the resource.
+            contributions.push({ modelId: removedModelId, previousEntities: entities, nextEntities: {}, isBlob: false });
+          }
+        }
+      }
+
+      return contributions;
     });
 
     return await this.transactionModel.createEvolutionBranch(projectIri, resourceIri, transactionsWithEvents);
@@ -610,22 +731,23 @@ export class ModelRepository implements ModelRepositoryType {
    * Resolves how a model is treated when deriving transaction events: the
    * model type its operations are interpreted with, and whether it is a blob
    * model (recording only down events, see {@link isBlobModelType}). Named
-   * stores (model ids with a "#" suffix) are always blobs. A model whose
-   * resource does not exist (anymore, e.g. it was deleted during reload)
+   * stores (model ids with a "#" suffix) are always blobs. The pending project
+   * state supplies types for models not yet persisted. A model whose
+   * resource exists in neither the project state nor storage
    * cannot be typed: it is treated as a blob, and its operations are
    * interpreted as semantic ones, since diff-derived operations are either
    * generic (understood by every model type) or semantic.
    */
-  private async getEventModelType(modelId: string): Promise<{ modelType: string; isBlob: boolean }> {
+  private async getEventModelType(modelId: string, projectEntities?: EntityRecord): Promise<{ modelType: string; isBlob: boolean }> {
     const { iri, storeName } = splitModelId(modelId);
     if (storeName !== "model") {
       return { modelType: NAMED_BLOB_STORE_TYPE, isBlob: true };
     }
-    const resource = await this.resourceModel.getResource(iri);
-    if (resource === null) {
+    const projectEntity = projectEntities?.[iri] as ProjectModelEntity | undefined;
+    const modelType = projectEntity?.modelType ?? (await this.resourceModel.getResource(iri))?.types[0];
+    if (modelType === undefined) {
       return { modelType: LOCAL_SEMANTIC_MODEL, isBlob: true };
     }
-    const modelType = resource.types[0] ?? "";
     return { modelType, isBlob: isBlobModelType(modelType) };
   }
 
@@ -704,7 +826,7 @@ export class ModelRepository implements ModelRepositoryType {
     // Structural fields follow from the resource tree itself, everything else
     // of a project model entity is the resource's user metadata.
     const userMetadataOf = (entity: Entity): Record<string, unknown> => {
-      const { id, type, modelType, subModels, ...userMetadata } = entity as Record<string, unknown> & Entity;
+      const { id, type, modelType, subModels, projectId, reusedProjects, ...userMetadata } = entity as Record<string, unknown> & Entity;
       return userMetadata;
     };
 
@@ -981,11 +1103,11 @@ export class ModelRepository implements ModelRepositoryType {
 
     if ("label" in toLegacyResourceMetadata && "label" in toUpdateOperation) {
       const currentModel = await this.getModelEntities(resourceId);
-      const labelChanged = !deepEqual((currentModel?.[resourceId] as MainEntity)?.label, toLegacyResourceMetadata.label);
+      const labelChanged = !deepEqual((currentModel?.[resourceId] as MainSemanticModelEntity)?.label, toLegacyResourceMetadata.label);
 
-      if (resource.types[0] === RDFS_MODEL || resource.types[0] === LOCAL_SEMANTIC_MODEL) {
+      if (resource.types[0] === LOCAL_SEMANTIC_MODEL) {
         if (labelChanged) {
-          const update: Partial<Omit<MainEntity, "id" | "type">> = { label: (toLegacyResourceMetadata.label as LanguageString | undefined) ?? {} };
+          const update: Partial<Omit<MainSemanticModelEntity, "id" | "type">> = { label: (toLegacyResourceMetadata.label as LanguageString | undefined) ?? {} };
           operations.push({ modelId: resourceId, operation: createUpdateEntityOperation(resourceId, update) });
         }
         // Label never goes to the resource metadata

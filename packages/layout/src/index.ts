@@ -1,4 +1,5 @@
-import { isSemanticModelGeneralization, isSemanticModelRelationship, SemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
+import { isSemanticModelClass, SemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
+import { clone } from "@dataspecer/core/core";
 import { Position, VisualModel } from "@dataspecer/visual-model";
 
 import {
@@ -31,12 +32,11 @@ import { ComputedMetricValues, Metric } from "./graph/graph-metrics/graph-metric
 import { Node } from "./graph/representation/node.ts";
 export { type Node };
 import { GraphFactory } from "./graph/representation/graph-factory.ts";
-import { ALGORITHM_NAME_TO_LAYOUT_MAPPING, AlgorithmName } from "./layout-algorithms/list-of-layout-algorithms.ts";
+import { createLayoutAlgorithms, AlgorithmName } from "./layout-algorithms/list-of-layout-algorithms.ts";
 import { LayoutAlgorithm } from "./layout-algorithms/layout-algorithms-interfaces.ts";
-import _ from "lodash";
 import { UserGivenAlgorithmConfigurations } from "./configurations/user-algorithm-configurations.ts";
 import { DefaultAlgorithmConfiguration } from "./configurations/algorithm-configurations.ts";
-import { isSemanticModelRelationshipProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
+import { isSemanticModelClassProfile } from "@dataspecer/core-v2/semantic-model/profile/concepts";
 export type { AlgorithmName };
 export { AnchorOverrideSetting } from "./explicit-anchors.ts";
 export { placeCoordinateOnGrid, placePositionOnGrid };
@@ -193,7 +193,7 @@ export async function performLayoutOfSemanticModel(
 
 	const outsiders: Record<string, XY | null> = {};
 	Object.keys(semanticModelEntities)
-		.filter(entity => !isPossibleEdge(semanticModelEntities[entity]))
+		.filter(entity => isLayoutNode(semanticModelEntities[entity]))
 		.forEach(identifier => {
 			outsiders[identifier] = null;
 		});
@@ -206,10 +206,12 @@ export async function performLayoutOfSemanticModel(
 	return visualEntitiesPromise;
 }
 
-const isPossibleEdge = (entity: Entity) => {
-	return isSemanticModelRelationship(entity) ||
-					isSemanticModelRelationshipProfile(entity) ||
-					isSemanticModelGeneralization(entity);
+/**
+ * Only classes and class profiles become nodes. Edges are added between them and other
+ * entity types, such as controlled vocabulary assignments, are not drawn.
+ */
+const isLayoutNode = (entity: Entity) => {
+	return isSemanticModelClass(entity) || isSemanticModelClassProfile(entity);
 }
 
 
@@ -257,17 +259,19 @@ const performLayoutingBasedOnConfigurations = async (
 	graph: MainGraph,
 	configurations: ConfigurationsContainer
 ): Promise<Record<string, MetricResultsAggregation>> => {
+	// Keep prepared state across phases without sharing it with concurrent layouts.
+	const layoutAlgorithms = createLayoutAlgorithms();
 	let workGraph = graph;
 	for(const action of configurations.layoutActionsIteratorBefore) {
 		if (action.shouldCreateNewGraph) {
-			workGraph = _.cloneDeep(workGraph);
+			workGraph = clone(workGraph);
 	 	}
 
 		if(action instanceof DefaultGraphConversionActionConfiguration) {
 			SPECIFIC_ALGORITHM_CONVERSIONS_MAP[action.actionName](action, workGraph);
 		}
 		else if(action instanceof DefaultAlgorithmConfiguration) {
-			const layoutAlgorithm: LayoutAlgorithm = ALGORITHM_NAME_TO_LAYOUT_MAPPING[action.algorithmName];
+			const layoutAlgorithm = layoutAlgorithms[action.algorithmName];
 			if(action.algorithmPhasesToCall === "ONLY-PREPARE" || action.algorithmPhasesToCall === "PREPARE-AND-RUN") {
 				layoutAlgorithm.prepareFromGraph(workGraph, configurations);
 			}
@@ -282,7 +286,7 @@ const performLayoutingBasedOnConfigurations = async (
 		}
 	}
 
-	return runMainLayoutAlgorithm(workGraph, configurations).then(aggregationResult => {
+	return runMainLayoutAlgorithm(workGraph, configurations, layoutAlgorithms).then(aggregationResult => {
 		return aggregationResult;
 	});
 
@@ -295,7 +299,8 @@ const performLayoutingBasedOnConfigurations = async (
  */
 const runMainLayoutAlgorithm = async (
 	graph: MainGraph,
-	configurations: ConfigurationsContainer
+	configurations: ConfigurationsContainer,
+	layoutAlgorithms: Record<AlgorithmName, LayoutAlgorithm>
 ): Promise<Record<string, MetricResultsAggregation>> => {
 	const metricsWithWeights: MetricWithWeight[] = [
 		{
@@ -333,14 +338,14 @@ const runMainLayoutAlgorithm = async (
 		let layoutedGraphPromise: Promise<MainGraph>;
 		for(const action of configurations.layoutActionsIterator) {
 			if (action.shouldCreateNewGraph) {
- 				workGraph = _.cloneDeep(workGraph);
+				workGraph = clone(workGraph);
 			}
 			if(action instanceof DefaultGraphConversionActionConfiguration) {
 				layoutedGraphPromise = SPECIFIC_ALGORITHM_CONVERSIONS_MAP[action.actionName](action, workGraph);
 				workGraph = await layoutedGraphPromise;
 			}
 			else if(action instanceof DefaultAlgorithmConfiguration) {
-				const layoutAlgorithm: LayoutAlgorithm = ALGORITHM_NAME_TO_LAYOUT_MAPPING[action.algorithmName];
+				const layoutAlgorithm = layoutAlgorithms[action.algorithmName];
 				if(action.algorithmPhasesToCall === "ONLY-PREPARE" || action.algorithmPhasesToCall === "PREPARE-AND-RUN") {
 					layoutAlgorithm.prepareFromGraph(workGraph, configurations);
 				}

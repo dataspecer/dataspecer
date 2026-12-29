@@ -11,15 +11,17 @@
   },
   "exports": {
     ".": "./lib/index.js",
-    "./executor": "./lib/executor/index.js"
+    "./executor": "./lib/executor/index.js",
+    "./validation": "./lib/validation/index.js"
   },
   "dependencies": {
     "@dataspecer/core": "*",
-    "@dataspecer/utilities": "*"
+    "@dataspecer/utilities": "*",
+    "@dataspecer/validation": "*"
   },
   "devDependencies": {
-    "@types/node": "^26.6.4",
-    "typescript": "^7.0.2",
-    "vitest": "^5.0.3"
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }

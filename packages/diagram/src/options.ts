@@ -31,7 +31,10 @@ export interface SvgDiagramTexts {
 
 /** Presentation options; all dimensions are in SVG user units. */
 export interface SvgRenderOptions {
-  /** Default: light. Explicit model colors are preserved in either theme. */
+  /**
+   * Omit to adapt the canvas and edges to the viewer's color scheme while keeping nodes light.
+   * Explicit model colors are preserved in all modes.
+   */
   theme?: "light" | "dark";
   /** A CSS color or "transparent". Omit to use the theme background. */
   background?: string;
@@ -96,6 +99,12 @@ const english: SvgDiagramTexts = {
 
 export type RenderOptions = ReturnType<typeof resolveOptions>;
 
+function lightDark(light: string, dark: string) {
+  return { fallback: light, css: `light-dark(${light}, ${dark})` };
+}
+
+export type Paint = string | ReturnType<typeof lightDark>;
+
 /** Applies defaults and validates dimensions before any rendering begins. */
 export function resolveOptions(options: SvgRenderOptions) {
   const fontSize = options.fontSize ?? 16;
@@ -104,10 +113,24 @@ export function resolveOptions(options: SvgRenderOptions) {
     throw new Error("SVG fontSize must be positive and padding non-negative; both must be finite.");
   }
   const dark = options.theme === "dark";
+  const palette = {
+    body: dark ? "#1f2937" : "#ffffff",
+    text: dark ? "#f9fafb" : "#000000",
+    muted: dark ? "#9ca3af" : "#6b7280",
+    border: dark ? "#d1d5db" : "#000000",
+  };
+  const foreground = lightDark("black", "white");
+  const edgePalette = options.theme === undefined ? {
+    body: lightDark("white", "black"),
+    text: foreground,
+    muted: lightDark("#6b7280", "#9ca3af"),
+    border: foreground,
+  } : palette;
+  const defaultBackground = dark ? "#111827" : edgePalette.body;
   const language = options.language ?? "en";
   return {
     ...options, fontSize, padding, language,
-    background: options.background ?? (dark ? "#111827" : "#ffffff"),
+    background: typeof options.background === "string" ? options.background : defaultBackground,
     labelMode: options.labelMode ?? "entity",
     colorMode: options.colorMode ?? "entity",
     profileOfMode: options.profileOfMode ?? "label",
@@ -126,11 +149,6 @@ export function resolveOptions(options: SvgRenderOptions) {
       } : {}),
       ...options.texts,
     },
-    palette: {
-      body: dark ? "#1f2937" : "#ffffff",
-      text: dark ? "#f9fafb" : "#000000",
-      muted: dark ? "#9ca3af" : "#6b7280",
-      border: dark ? "#d1d5db" : "#000000",
-    },
+    palette, edgePalette,
   };
 }

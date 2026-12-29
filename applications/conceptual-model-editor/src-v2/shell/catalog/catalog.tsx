@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { List, AutoSizer } from "react-virtualized";
+import { List } from "react-virtualized";
+import { AutoSizer } from "react-virtualized-auto-sizer";
 import { useCmeProviders } from "../../core/cme-provider";
 import { CmeProviderEvent } from "../../core/cme-provider/cme-provider";
 import { CatalogItem } from "../../core/catalog/catalog-model";
@@ -234,8 +235,8 @@ export function Catalog() {
       </div>
       {/* Items */}
       <div onClick={onClick} className="h-full relative flex-1 overflow-y-auto">
-        <AutoSizer>
-          {({ width, height }) => (
+        <AutoSizer
+          renderProp={({ width, height }) => width && height ? (
             <List
               height={height}
               rowCount={items.length}
@@ -243,8 +244,8 @@ export function Catalog() {
               rowRenderer={rowRenderer}
               width={width}
             />
-          )}
-        </AutoSizer>
+          ) : null}
+        />
       </div>
     </div>
   )

@@ -1,6 +1,5 @@
 import { DeepPartial } from "@dataspecer/core/core/utilities/deep-partial";
-import type { SemanticModelsToShaclConfiguration } from "@dataspecer/shacl-v2";
-import type { PartialShaclConfiguration, ShaclConfiguration } from "@dataspecer/specification/shacl-v2";
+import type { SemanticModelsToShaclConfiguration, ShaclConfigurationInput, ShaclConfiguration } from "@dataspecer/shacl-v2";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from "@mui/icons-material/Delete";
 import DriveFileRenameOutlineIcon from "@mui/icons-material/DriveFileRenameOutline";
@@ -30,9 +29,7 @@ const FileConfigPanel: FC<{
   };
 
   const handleSwitchChange = (updated: Record<string, any>) => {
-    // SwitchWithDefault spreads `current` and sets/deletes one key.
-    // We need to merge that back with the full fileConfig so languages are preserved.
-    onChange({ ...fileConfig, ...updated } as FileConfig);
+    onChange(updated as FileConfig);
   };
 
   return (
@@ -72,6 +69,21 @@ const FileConfigPanel: FC<{
       </Grid>
 
       <Typography variant="subtitle2" component="h4" sx={{ mt: 2 }}>
+        Profile specializations
+      </Typography>
+      <SwitchWithDefault
+        label="Export profile specializations as subclass statements"
+        current={fileConfig ?? {}}
+        itemKey="profileSpecializationAsSubClassOf"
+        onChange={handleSwitchChange}
+        default={defaultConfig}
+      />
+      <Typography variant="body2" color="text.secondary">
+        Add <code>rdfs:subClassOf</code> statements between the RDF types of specialized profiles and their parents to the shapes graph.
+        When disabled, these statements are omitted.
+      </Typography>
+
+      <Typography variant="subtitle2" component="h4" sx={{ mt: 2 }}>
         Controlled vocabularies
       </Typography>
       <Typography variant="body2" sx={{ mb: 1 }}>
@@ -109,9 +121,9 @@ const FileConfigPanel: FC<{
 };
 
 export const ShaclV2: FC<{
-  input: PartialShaclConfiguration;
+  input: ShaclConfigurationInput;
   defaultObject?: ShaclConfiguration;
-  onChange: (options: PartialShaclConfiguration) => void;
+  onChange: (options: ShaclConfigurationInput) => void;
 }> = ({ input, onChange, defaultObject }) => {
   const [newFileName, setNewFileName] = useState("");
   const [renamingKey, setRenamingKey] = useState<string | null>(null);
@@ -241,7 +253,7 @@ export const ShaclV2: FC<{
             </Box>
           </AccordionSummary>
           <AccordionDetails>
-            <FileConfigPanel fileConfig={files[key] ?? {}} defaultConfig={defaultObject.files?.[key]} onChange={(updated) => updateFile(key, updated)} />
+            <FileConfigPanel fileConfig={files[key] ?? {}} defaultConfig={defaultObject?.files?.[key]} onChange={(updated) => updateFile(key, updated)} />
           </AccordionDetails>
         </Accordion>
       ))}

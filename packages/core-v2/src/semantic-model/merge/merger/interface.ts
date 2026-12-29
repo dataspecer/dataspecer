@@ -1,4 +1,5 @@
-import { SemanticModelClass, SemanticModelRelationship, type SemanticModelEntity } from "../../concepts/index.ts";
+import type { Entity } from "@dataspecer/core/entity-model";
+import { SemanticModelClass, SemanticModelRelationship } from "../../concepts/index.ts";
 
 /**
  * Merges same entities that have same id. The same id is a requirement
@@ -12,8 +13,8 @@ import { SemanticModelClass, SemanticModelRelationship, type SemanticModelEntity
  * without any information with `prov:atTime` as a property.
  */
 export interface SemanticEntityIdMerger {
-  mergeClasses(classes: SemanticModelClass[]): SemanticModelClass;
-  mergeRelationships(relationships: SemanticModelRelationship[]): SemanticModelRelationship;
+  mergeClasses<T extends SemanticModelClass>(classes: T[]): T;
+  mergeRelationships<T extends SemanticModelRelationship>(relationships: T[]): T;
 
-  merge(entities: SemanticModelEntity[]): SemanticModelEntity;
+  merge<T extends Entity>(entities: T[]): T;
 }

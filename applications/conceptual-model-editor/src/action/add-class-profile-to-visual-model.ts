@@ -6,13 +6,12 @@ import { UseDiagramType } from "../diagram/diagram-hook";
 import { addRelatedEntitiesAction } from "./add-related-entities-to-visual-model";
 import { ClassesContext } from "../context/classes-context";
 import { findPositionForNewNodesUsingLayouting } from "./layout-visual-model";
-import { findSourceModelOfEntity } from "../service/model-service";
 import { createLogger } from "../application";
 import {
   isSemanticModelClassProfile,
   SemanticModelClassProfile
 } from "@dataspecer/core-v2/semantic-model/profile/concepts";
-import { getVisualNodeContentBasedOnExistingEntities } from "./utilities";
+import { findSourceModelOfEntity, getVisualNodeContentBasedOnExistingEntities } from "./utilities";
 
 const LOG = createLogger(import.meta.url);
 
@@ -23,24 +22,17 @@ export async function addSemanticClassProfileToVisualModelAction(
   visualModel: WritableVisualModel,
   diagram: UseDiagramType,
   entityIdentifier: string,
-  // We ignore following property, as we may get invalid model.
-  // Sometimes, it is a model of the profiled entity not the profile.
-  _modelIdentifier: string,
+  modelIdentifier: string,
   position: { x: number, y: number } | null,
 ) {
-  const entities = graph.getEntities();
+  const entities = graph.getAggregatedEntities();
   if(position === null) {
     const positions = await findPositionForNewNodesUsingLayouting(
       notifications, diagram, graph, visualModel, classes, [entityIdentifier]);
     position = positions[entityIdentifier];
   }
 
-  const model = findSourceModelOfEntity(entityIdentifier, classes.semanticModels);
-  if (model === null) {
-    LOG.error("Operation ignored, we fail to find model for given entity.", { identifier: entityIdentifier });
-    notifications.error("Can not find model for given entity");
-    return;
-  }
+  const model = findSourceModelOfEntity(classes, entityIdentifier, modelIdentifier) ?? modelIdentifier;
 
   const entity = entities[entityIdentifier].aggregatedEntity;
   if (entity === undefined || entity === null) {
@@ -51,11 +43,9 @@ export async function addSemanticClassProfileToVisualModelAction(
 
   if (isSemanticModelClassProfile(entity)) {
     addSemanticClassProfileToVisualModelCommand(
-      classes, visualModel, entity, model.getId(),
+      classes, visualModel, entity, model,
       position);
-    addRelatedEntitiesAction(
-      notifications, graph, classes, visualModel, Object.values(entities),
-      classes.semanticModels, entity);
+    await addRelatedEntitiesAction(notifications, graph, visualModel, entity.id);
   } else {
     LOG.invalidEntity(entityIdentifier, "Entity is not of an expected type.", { entity });
     notifications.error("Invalid entity type!");

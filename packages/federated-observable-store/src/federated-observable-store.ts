@@ -30,7 +30,11 @@ export class FederatedObservableStore implements FederatedCoreResourceWriter, Co
   protected addOperationForTransaction?: (operations: OperationInModel[]) => void;
   protected commitTransaction?: (metadata: object) => void;
 
-  constructor(addOperationForTransaction?: (operations: OperationInModel[]) => void, commitTransaction?: (metadata: object) => void) {
+  constructor(
+    addOperationForTransaction?: (operations: OperationInModel[]) => void,
+    commitTransaction?: (metadata: object) => void,
+    private readonly canModifyModel: (modelId: ModelIdentifier) => boolean = () => true,
+  ) {
     this.addOperationForTransaction = addOperationForTransaction;
     this.commitTransaction = commitTransaction;
   }
@@ -41,6 +45,17 @@ export class FederatedObservableStore implements FederatedCoreResourceWriter, Co
 
   getSchemaForResource(iri: string): string | null {
     return this.entities.get(iri)?.modelId ?? null;
+  }
+
+  isResourceEditable(iri: string | null | undefined): boolean {
+    const modelId = iri ? this.getSchemaForResource(iri) : null;
+    return modelId !== null && !!this.addOperationForTransaction && this.canModifyModel(modelId);
+  }
+
+  assertResourcesEditable(...iris: string[]): void {
+    if (!iris.every(iri => this.isResourceEditable(iri))) {
+      throw new Error("Cannot modify a resource in a read-only or unknown model.");
+    }
   }
 
   listResourcesOfType(typeIri: string): string[] {
@@ -143,7 +158,7 @@ export class FederatedObservableStore implements FederatedCoreResourceWriter, Co
   }
 
   applyOperation(modelId: ModelIdentifier, operation: Operation): void {
-    if (!this.addOperationForTransaction) {
+    if (!this.addOperationForTransaction || !this.canModifyModel(modelId)) {
       throw new Error("The model is read only.");
     }
     this.addOperationForTransaction([

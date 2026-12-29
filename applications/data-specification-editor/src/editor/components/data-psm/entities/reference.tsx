@@ -1,3 +1,4 @@
+import { DataPsmEntityContent } from "../common/entity-content";
 import React, {memo, useMemo, useState} from "react";
 import {DataPsmClassReference} from "@dataspecer/core/data-psm/model";
 import {useTranslation} from "react-i18next";
@@ -10,9 +11,9 @@ export const DataPsmReferenceItem: React.FC<{iri: string} & RowSlots> = memo((pr
 
   const {resource} = useResource<DataPsmClassReference>(props.iri);
 
-  const thisStartRow = <>
+  const thisStartRow = <DataPsmEntityContent iri={props.iri}>
     [{t("refers to")}]{" "}
-  </>;
+  </DataPsmEntityContent>;
 
   const startRow = props.startRow ? [...props.startRow, thisStartRow] : [thisStartRow];
 

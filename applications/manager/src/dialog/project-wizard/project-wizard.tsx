@@ -35,11 +35,11 @@ export const ProjectWizard = ({ isOpen, resolve, iri, defaultTag }: { iri: strin
 
   return (
     <Modal open={isOpen} onOpenChange={(value: boolean) => value ? null : resolve()}>
-      <ModalContent className="max-w-5xl!">
+      <ModalContent className="flex max-h-dvh flex-col md:max-h-[90dvh] md:max-w-[min(64rem,calc(100%-2rem))]">
         <ModalHeader>
           <ModalTitle>{t("start-new-project")}</ModalTitle>
         </ModalHeader>
-        <ModalBody className="mt-auto flex flex-col gap-2 p-4">
+        <ModalBody className="overflow-y-auto p-4">
 
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-3 gap-4 my-6">
           <button className="flex flex-col group cursor-pointer rounded-lg overflow-hidden border border-gray-200 dark:border-gray-800" onClick={createVocabulary}>

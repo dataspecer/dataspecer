@@ -1,3 +1,7 @@
+import type { ModelIdentifier } from "@dataspecer/core/model";
+import type { EntityRecord } from "@dataspecer/core/entity-model";
+import type { AllConfiguration } from "../all-configuration.ts";
+import type { Configuration, ConfigurationChain } from "@dataspecer/core/configuration";
 import { Package } from "@dataspecer/core-v2/project";
 import { LanguageString } from "@dataspecer/core/core/core-resource";
 
@@ -11,18 +15,6 @@ export type DataSpecification = Package & {
 
   label: LanguageString;
   tags: string[];
-
-  /**
-   * List of IDs of models that are being interpreted as PIMs.
-   * @deprecated Use {@link modelCompositionConfiguration} instead.
-   */
-  localSemanticModelIds: string[];
-
-  /**
-   * Information about models and how they are composed.
-   * Overrides {@link sourceSemanticModelIds} and {@link localSemanticModelIds}.
-   */
-  modelCompositionConfiguration: object | null;
 
   dataStructures: DataSpecificationStructure[];
 
@@ -43,7 +35,19 @@ export type DataSpecification = Package & {
   /**
    * Additional data that can be used to store user preferences.
    */
-  userPreferences: object;
+  userPreferences: Configuration;
+
+  configurationChain: ConfigurationChain<AllConfiguration>;
+
+  /**
+   * Aggregated semantic model of the given data specification.
+   */
+  semanticModel?: EntityRecord;
+
+  /**
+   * Effective concepts of project packages, keyed by package/specification identifier.
+   */
+  projectSemanticModels?: Record<ModelIdentifier, EntityRecord>;
 };
 
 export type DataSpecificationStructure = {

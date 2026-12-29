@@ -1,3 +1,4 @@
+import { DataPsmEntityContent } from "../common/entity-content";
 import { DataPsmSchema } from "@dataspecer/core/data-psm/model";
 import { useResource } from "@dataspecer/federated-observable-store-react/use-resource";
 import React, { memo, useMemo, useState } from "react";
@@ -16,14 +17,14 @@ export const DataPsmSchemaRootItem: React.FC<{
 
   const cardinalityIfNotOne = resource && resource.dataPsmCardinality && (resource.dataPsmCardinality[0] !== 1 || resource.dataPsmCardinality[1] !== 1) ? resource.dataPsmCardinality : null;
   const currentXmlContainer = resource?.dataPsmCollectionTechnicalLabel ?? "root";
-  const thisStartRow = <>
+  const thisStartRow = <DataPsmEntityContent iri={props.iri}>
   {(cardinalityIfNotOne || resource?.dataPsmEnforceCollection) && <span><code>&lt;{currentXmlContainer}&gt;</code> obaluje </span>}
   {resource?.dataPsmTechnicalLabel && resource.dataPsmTechnicalLabel.length > 0 && `(${resource.dataPsmTechnicalLabel}) `}
-  </>;
+  </DataPsmEntityContent>;
 
-  const thisEndRow = <>
+  const thisEndRow = <DataPsmEntityContent iri={props.iri}>
     {cardinalityIfNotOne && ` [${cardinalityIfNotOne[0]}..${cardinalityIfNotOne[1] ?? "*"}]`}
-  </>;
+  </DataPsmEntityContent>;
 
   const startRow = props.startRow ? [...props.startRow, thisStartRow] : [thisStartRow];
   const endRow = props.endRow ? [...props.endRow, thisEndRow] : [thisEndRow];

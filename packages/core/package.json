@@ -12,12 +12,7 @@
   },
   "exports": {
     ".": "./lib/index.js",
-    "./cim/cim-adapter": "./lib/cim/cim-adapter.js",
-    "./cim": "./lib/cim/index.js",
-    "./cim/iri-provider": "./lib/cim/iri-provider.js",
-    "./cim/prefix-iri-provider": "./lib/cim/prefix-iri-provider.js",
-    "./configuration/configurator": "./lib/configuration/configurator.js",
-    "./configuration/utils": "./lib/configuration/utils.js",
+    "./configuration": "./lib/configuration/index.js",
     "./core/adapter/rdf": "./lib/core/adapter/rdf/index.js",
     "./core/adapter/rdf/rdf-source-wrap": "./lib/core/adapter/rdf/rdf-source-wrap.js",
     "./core/core-reader": "./lib/core/core-reader.js",
@@ -72,35 +67,31 @@
     "./io/stream/stream-dictionary": "./lib/io/stream/stream-dictionary.js",
     "./io/stream/stream-dictionary.js": "./lib/io/stream/stream-dictionary.js",
     "./model": "./lib/model/index.js",
+    "./model/clone": "./lib/model/clone/index.js",
     "./operation": "./lib/operation/index.js",
-    "./pim/model": "./lib/pim/model/index.js",
-    "./pim/model/pim-association": "./lib/pim/model/pim-association.js",
-    "./pim/model/pim-attribute": "./lib/pim/model/pim-attribute.js",
-    "./pim/model/pim-class": "./lib/pim/model/pim-class.js",
-    "./pim/pim-vocabulary": "./lib/pim/pim-vocabulary.js",
     "./project-model": "./lib/project-model/index.js",
     "./project-model/legacy": "./lib/project-model/legacy/index.js",
     "./well-known": "./lib/well-known/index.js"
   },
   "dependencies": {
     "@dataspecer/utilities": "*",
+    "@rdfjs/types": "^2.0.1",
     "@types/jsonld": "^1.5.15",
-    "@types/n3": "^1.26.4",
+    "@types/n3": "^1.26.6",
     "jsonld": "^9.0.0",
-    "minipass-fetch": "^6.0.0",
-    "n3": "^2.13.7",
-    "rdflib": "^2.4.1",
+    "minipass-fetch": "^6.0.1",
+    "n3": "^2.13.12",
     "rdfxml-streaming-parser": "^3.3.0",
-    "uuid": "^14.0.2"
+    "uuid": "^14.0.3"
   },
   "devDependencies": {
-    "@typescript-eslint/eslint-plugin": "^8.71.0",
-    "@typescript-eslint/parser": "^8.71.0",
-    "eslint": "^10.12.0",
-    "eslint-plugin-jest": "^29.16.6",
+    "@typescript-eslint/eslint-plugin": "^8.77.0",
+    "@typescript-eslint/parser": "^8.77.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-jest": "^29.18.3",
     "eslint-plugin-unused-imports": "^4.4.1",
-    "typescript": "^7.0.2",
-    "vitest": "^5.0.3"
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "browser": {
     "buffer": false

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { DOMParser } from "@xmldom/xmldom";
 import type { EntityRecord } from "@dataspecer/core/entity-model";
-import { createColorGenerator, type VisualNode, type VisualRelationship, type VisualModelData } from "@dataspecer/visual-model";
-import { generateVisualModelSvg, type SvgLinkContext, type SvgRenderOptions } from "./index.ts";
+import { createColorGenerator, isVisualNode, isVisualDiagramNode, type VisualNode, type VisualRelationship, type VisualModelData } from "@dataspecer/visual-model";
+import { generateVisualModelSvg, measureVisualModelNodes, type SvgLinkContext, type SvgRenderOptions } from "./index.ts";
 import { escapeXml } from "./svg.ts";
 import { diagramFixture, classEntity, edge, node, relationship } from "./tests/diagram.ts";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -31,6 +31,42 @@ function elements(svg: string, name: string) {
 }
 
 describe("visual-model SVG", () => {
+  it.each<SvgRenderOptions>([
+    {},
+    { profileOfMode: "hidden", showIris: false, language: "cs", fontSize: 20 },
+    { labelMode: "iri", showRangeDetails: false, fontSize: 12 },
+  ])("measures the same node boxes as rendering with options %j", (options) => {
+    const data = diagramFixture();
+    data.models.profile.Employee = { ...data.models.profile.Employee, name: { en: "Employee\nWith a multiline title" } } as EntityRecord[string];
+    data.models.vocabulary.name = relationship("name", "An attribute with a long label\nand another line", "Person", "http://www.w3.org/2001/XMLSchema#string");
+    const original = structuredClone(data);
+    const getLink = vi.fn(() => null);
+    const dimensions = measureVisualModelNodes(data.visual, data.models, { ...options, getLink });
+    expect(getLink).not.toHaveBeenCalled();
+    const boxes = elements(generateVisualModelSvg(data.visual, data.models, options), "rect");
+    for (const visual of Object.values(data.visual)) {
+      if (!isVisualNode(visual) && !isVisualDiagramNode(visual)) continue;
+      const box = boxes.find(rect => Number(rect.getAttribute("x")) === visual.position.x
+        && Number(rect.getAttribute("y")) === visual.position.y && rect.getAttribute("stroke") !== null)!;
+      expect(box).toBeDefined();
+      expect(dimensions[visual.id].width).toBeCloseTo(Number(box.getAttribute("width")), 3);
+      expect(dimensions[visual.id].height).toBeCloseTo(Number(box.getAttribute("height")), 3);
+    }
+    expect(Object.keys(dimensions)).toHaveLength(4);
+    expect(data).toEqual(original);
+  });
+
+  it("omits unrenderable nodes from measurement", () => {
+    const data = diagramFixture();
+    data.visual.missing = node("missing", "missing", "vocabulary", 0, 0);
+    data.visual.invalid = node("invalid", "Person", "vocabulary", NaN, 0);
+    const onWarning = vi.fn();
+    const dimensions = measureVisualModelNodes(data.visual, data.models, { onWarning });
+    expect(dimensions.missing).toBeUndefined();
+    expect(dimensions.invalid).toBeUndefined();
+    expect(onWarning).toHaveBeenCalledTimes(2);
+  });
+
   it.each([false, true])("uses generated model colors when saved colors are absent or null: %s", (nullColor) => {
     const data = diagramFixture();
     if (nullColor) {
@@ -46,14 +82,54 @@ describe("visual-model SVG", () => {
     expect(svg).not.toContain("#cbd5e1");
   });
 
-  it.each(["light", "dark", "transparent"] as const)("serializes a safe %s SVG", async (mode) => {
+  it("adapts the canvas, labels and profile links while keeping model and node colors", () => {
+    const document = parse(render());
+    const root = document.documentElement;
+    expect(root.getAttribute("style")).toContain("color-scheme: light dark");
+    expect(root.getAttribute("style")).toContain("background-color: light-dark(white, black)");
+    const canvas = document.getElementsByTagName("rect")[0];
+    expect(canvas.getAttribute("fill")).toBe("white");
+    expect(canvas.getAttribute("style")).toContain("fill: light-dark(white, black)");
+
+    const groups = Array.from(document.getElementsByTagName("g"));
+    const labels = groups.find(group => group.getAttribute("class") === "relationship" && group.textContent!.includes("Works for"))!;
+    expect(labels.getElementsByTagName("rect")[0].getAttribute("style")).toContain("fill: light-dark(white, black)");
+    for (const text of Array.from(labels.getElementsByTagName("text"))) {
+      expect(text.getAttribute("fill")).toBe("black");
+      expect(text.getAttribute("style")).toContain("fill: light-dark(black, white)");
+    }
+
+    const profile = groups.find(group => group.getAttribute("class") === "profile-link")!;
+    const [line, arrow] = Array.from(profile.getElementsByTagName("path"));
+    expect(line.getAttribute("style")).toContain("stroke: light-dark(black, white)");
+    expect(arrow.getAttribute("style")).toContain("stroke: light-dark(black, white)");
+    expect(arrow.getAttribute("style")).toContain("fill: light-dark(white, black)");
+
+    const node = groups.find(group => group.getAttribute("class") === "class")!;
+    expect(node.getElementsByTagName("rect")[0].getAttribute("fill")).toBe("#cbd5e1");
+    expect(node.getElementsByTagName("text")[0].getAttribute("style")).toBeNull();
+  });
+
+  it("respects custom and transparent backgrounds in adaptive diagrams", () => {
+    const svg = render({ background: "#123456" });
+    expect(svg).not.toContain("background-color:");
+    const custom = elements(svg, "rect")[0];
+    expect(custom.getAttribute("fill")).toBe("#123456");
+    expect(custom.getAttribute("style")).toBeNull();
+    expect(render({ background: "transparent" })).not.toMatch(/background-color:|<!-- Background -->/);
+  });
+
+  it.each([
+    ["auto", {}], ["light", { theme: "light" }], ["dark", { theme: "dark" }],
+    ["transparent", { theme: "light", background: "transparent" }],
+  ] as const)("serializes a safe %s SVG", async (mode, options) => {
     const svg = render({
-      theme: mode === "dark" ? "dark" : "light",
-      background: mode === "transparent" ? "transparent" : undefined,
+      ...options,
       prefixes: { "https://example.org/": "ex", "https://example.org/profile/": "profile" },
       getLink: ({ entityId, modelId }) => `#${entityId ?? modelId}`,
     });
     parse(svg);
+    if (mode !== "auto") expect(svg).not.toMatch(/color-scheme|light-dark/);
     expect(svg).not.toMatch(/\sdata-[\w-]+=/);
     expect(svg).not.toContain("var(--");
     expect(svg).toContain("path.relationship { stroke-width: 2;");
@@ -205,12 +281,18 @@ describe("visual-model SVG", () => {
     const relation = data.models.vocabulary.worksFor as ReturnType<typeof relationship>;
     relation.ends.reverse();
     data.visual.profileRelation = edge("profileRelation", "employeeName", "profile", "employee", "organization");
-    const text = elements(generateVisualModelSvg(data.visual, data.models), "text")
+    const svg = generateVisualModelSvg(data.visual, data.models);
+    const text = elements(svg, "g")
+      .filter((element) => element.getAttribute("class") === "relationship")
+      .flatMap((element) => Array.from(element.getElementsByTagName("text")))
       .map((element) => element.textContent)
       .join("");
     expect(text).toContain("Works for");
     expect(text).toContain("Employee name(Name)<<mandatory>>");
     expect(text).not.toContain("<<profile>>");
+    expect(elements(svg, "g")
+      .filter((element) => element.getAttribute("class") === "profile-link")
+      .map((element) => element.textContent).join("")).toContain("<<profile>>");
     expect(text).toContain("[0..*]");
   });
 

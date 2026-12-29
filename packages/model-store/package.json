@@ -20,7 +20,7 @@
     "@dataspecer/sgov-adapter": "*",
     "@dataspecer/utilities": "*",
     "@dataspecer/visual-model": "*",
-    "uuid": "^14.0.2"
+    "uuid": "^14.0.3"
   },
   "peerDependencies": {
     "react": "^19.2.4"
@@ -31,8 +31,8 @@
     }
   },
   "devDependencies": {
-    "@types/react": "^19.3.0",
-    "typescript": "^7.0.2",
-    "vitest": "^5.0.3"
+    "@types/react": "^19.3.4",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }

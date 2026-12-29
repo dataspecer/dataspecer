@@ -4,18 +4,26 @@
   "type": "module",
   "scripts": {
     "build": "tsc",
+    "test": "vitest run src",
     "dev": "tsc -w",
     "prebuild": "node -e \"fs.rmSync('lib', { recursive: true, force: true })\""
   },
   "exports": {
     ".": "./lib/index.js",
-    "./profile": "./lib/profile/index.js"
+    "./profile": "./lib/profile/index.js",
+    "./validation": "./lib/validation/index.js"
   },
   "dependencies": {
-    "@dataspecer/core": "*"
+    "@dataspecer/core": "*",
+    "@dataspecer/core-v2": "*",
+    "@dataspecer/semantic-model": "*",
+    "@dataspecer/validation": "*"
   },
   "devDependencies": {
-    "@types/node": "^26.6.4",
-    "typescript": "^7.0.2"
+    "@dataspecer/model-hierarchy": "*",
+    "@dataspecer/profile-model": "*",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }

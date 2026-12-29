@@ -10,12 +10,13 @@ import { LocalStoreModel } from "./models/local-store-model.ts";
 import { ModelRepository } from "./models/model-repository.ts";
 import { ResourceModel } from "./models/resource-model.ts";
 import { TransactionModel } from "./models/transaction-model.ts";
-import { getDefaultConfiguration } from "./routes/configuration.ts";
+import { getConfiguration } from "./routes/configuration.ts";
 import { getLightweightOwlFromSimplified } from "./routes/experimental.ts";
 import { getSingleFile, getZip } from "./routes/generate.ts";
 import { exportPackageResource, importPackageResource } from "./routes/export-import-raw.ts";
 import { importResource, reloadResource } from "./routes/import.ts";
 import {
+  cloneProject,
   createPackageResource,
   createResource,
   deleteBlob,
@@ -29,8 +30,10 @@ import {
 } from "./routes/resource.ts";
 import { getSimplifiedSemanticModel, setSimplifiedSemanticModel } from "./routes/simplified-semantic-model.ts";
 import { getSystemData } from "./routes/system.ts";
+import { validate } from "./routes/validate.ts";
 import { useStaticSpaHandler } from "./static.ts";
 import { newApplicationProfile } from "./routes/new.ts";
+import { getOfnVocabularies } from "./routes/ofn-vocabularies.ts";
 import { applyTransactions, deleteEvolutionBranch, getTransactionsDiff, listBranches } from "./routes/transaction.ts";
 
 // Create application models
@@ -94,6 +97,7 @@ application.delete(apiBasename + "/resources/blob", deleteBlob);
 
 // Operations on resoruces that are interpreted as packages
 application.get(apiBasename + "/resources/packages", getPackageResource);
+application.post(apiBasename + "/resources/clone-project", cloneProject);
 application.get(apiBasename + "/resources/export.zip", exportPackageResource);
 application.post(apiBasename + "/resources/packages", createPackageResource);
 application.patch(apiBasename + "/resources/packages", updateResource); // same
@@ -111,6 +115,7 @@ application.delete(apiBasename + "/transactions/branches/:branchId", deleteEvolu
 application.get(apiBasename + "/transactions/log/:range", getTransactionsDiff);
 
 application.post(apiBasename + "/new/application-profile", newApplicationProfile);
+application.get(apiBasename + "/ofn-vocabularies/vocabularies", getOfnVocabularies);
 
 /**
  * Import: Import endpoint is a wizard that allows you to import specific package/model from a remote source.
@@ -125,7 +130,7 @@ application.post(apiBasename + "/resources/import-zip", multerUpload.single("fil
 
 // Configuration
 
-application.get(apiBasename + "/default-configuration", getDefaultConfiguration);
+application.get(apiBasename + "/configuration", getConfiguration);
 
 // Simplified semantic model
 
@@ -135,6 +140,8 @@ application.put(apiBasename + "/simplified-semantic-model", setSimplifiedSemanti
 // Experimental features
 
 application.post(apiBasename + "/experimental/lightweight-owl-from-simplified.ttl", getLightweightOwlFromSimplified);
+
+application.get(apiBasename + "/validate", validate);
 
 // Generate artifacts
 

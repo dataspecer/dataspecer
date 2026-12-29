@@ -1,4 +1,4 @@
-import { isSemanticModelClass, SemanticModelClass, SemanticModelEntity } from "@dataspecer/core-v2/semantic-model/concepts";
+import { isSemanticModelClass, SemanticModelClass } from "@dataspecer/core-v2/semantic-model/concepts";
 import { StoreContext, useFederatedObservableStore } from "@dataspecer/federated-observable-store-react/store";
 import { Alert, Box, Button, DialogActions, DialogContent, DialogTitle, ListItem } from "@mui/material";
 import React, { memo } from "react";
@@ -8,7 +8,7 @@ import { useAsyncMemo } from "../../../hooks/use-async-memo";
 import { useDataPsmAndInterpretedPim } from "../../../hooks/use-data-psm-and-interpreted-pim";
 import { useNewFederatedObservableStoreFromSemanticEntities } from "../../../hooks/use-new-federated-observable-store-from-semantic-entities";
 import { AddSpecialization } from "../../../operations/add-specialization";
-import { ExternalEntityWrapped } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import { ExternalSemanticEntity } from "@dataspecer/specification/hierarchical-semantic-aggregator";
 import { isAncestorOf } from "../../../utils/is-ancestor-of";
 import { ConfigurationContext } from "../../App";
 import { PimClassDetailDialog } from "../../detail/pim-class-detail-dialog";
@@ -42,14 +42,11 @@ export const AddSpecializationDialog = dialog<{
 
         const middleClassIri = semanticClassId;
 
-        const descendants: ExternalEntityWrapped<SemanticModelClass>[] = [];
+        const descendants: ExternalSemanticEntity<SemanticModelClass>[] = [];
 
-        const unwrappedFullInheritance = fullInheritance.map((entity) => entity.aggregatedEntity);
-        for (const resource of fullInheritance.filter(((entity) => isSemanticModelClass(entity.aggregatedEntity)) as (
-          entity
-        ) => entity is ExternalEntityWrapped<SemanticModelEntity>)) {
-          if (isAncestorOf(unwrappedFullInheritance, middleClassIri, resource.aggregatedEntity.id)) {
-            descendants.push(resource as ExternalEntityWrapped<SemanticModelClass>);
+        for (const resource of fullInheritance.filter((entity): entity is ExternalSemanticEntity<SemanticModelClass> => isSemanticModelClass(entity))) {
+          if (isAncestorOf(fullInheritance, middleClassIri, resource.id)) {
+            descendants.push(resource as ExternalSemanticEntity<SemanticModelClass>);
           }
         }
 
@@ -57,24 +54,23 @@ export const AddSpecializationDialog = dialog<{
       },
       [fullInheritance],
       []
-    ) as [ExternalEntityWrapped<SemanticModelClass>[], boolean];
+    ) as [ExternalSemanticEntity<SemanticModelClass>[], boolean];
 
-    const onSelected = async (selected: ExternalEntityWrapped<SemanticModelClass>) => {
+    const onSelected = async (selected: ExternalSemanticEntity<SemanticModelClass>) => {
       if (!fullInheritance) {
         return;
       }
 
       const transformedEntity = await semanticModelAggregator.externalEntityToLocalForHierarchyExtension(pimResource.id, selected, false, fullInheritance);
 
-      const operation = new AddSpecialization(dataPsmClassIri, wrappedOrIri, transformedEntity.aggregatedEntity.id);
+      const operation = new AddSpecialization(dataPsmClassIri, wrappedOrIri, transformedEntity.id);
       operation.setContext(operationContext);
       operation.setSemanticStore(semanticModelAggregator);
       await store.executeComplexOperation(operation);
       close();
     };
 
-    const fullInheritanceEntities = React.useMemo(() => fullInheritance?.map(entity => entity.aggregatedEntity as SemanticModelEntity), [fullInheritance]);
-    const newStore = useNewFederatedObservableStoreFromSemanticEntities(fullInheritanceEntities);
+    const newStore = useNewFederatedObservableStoreFromSemanticEntities(fullInheritance);
 
     return (
       <>
@@ -83,7 +79,7 @@ export const AddSpecializationDialog = dialog<{
           <Alert severity="info">{t("add specialization.help")}</Alert>
           <Box sx={{ maxHeight: 400, overflow: "auto", mt: 3 }}>
             {descendants.map((resource) => (
-              <Item semanticModelClass={resource} onClick={() => onSelected(resource)} onInfo={() => PimClassDetail.open({ iri: resource.aggregatedEntity.id })} />
+              <Item semanticModelClass={resource} onClick={() => onSelected(resource)} onInfo={() => PimClassDetail.open({ iri: resource.id })} />
             ))}
             {descendants.length === 0 && (
               <ListItem disabled>

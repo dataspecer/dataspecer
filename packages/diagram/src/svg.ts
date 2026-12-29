@@ -1,5 +1,5 @@
 import { textWidth, type Point, type Rectangle } from "./geometry.ts";
-import type { RenderOptions, SvgLinkContext } from "./options.ts";
+import type { Paint, RenderOptions, SvgLinkContext } from "./options.ts";
 
 /** Escapes XML text and attributes, replacing characters forbidden by XML 1.0. */
 export function escapeXml(value: string): string {
@@ -18,6 +18,23 @@ export function number(value: number): string {
 export function color(value: string, fallback: string): string {
   return /^(?:#[\da-f]{3,4}|#[\da-f]{6}|#[\da-f]{8}|[a-z]+|(?:rgb|rgba|hsl|hsla)\([\d.,%+\-\s/]+\))$/i.test(value)
     ? value : fallback;
+}
+
+/**
+ * Keep light presentation attributes for SVG viewers without CSS light-dark() support.
+ */
+function paintAttributes(fill: Paint, stroke?: Paint, strokeWidth?: number): string {
+  const styles: string[] = [];
+  function attribute(name: "fill" | "stroke", paint: Paint): string {
+    if (typeof paint === "string") return `${name}="${escapeXml(paint)}"`;
+    styles.push(`${name}: ${paint.css}`);
+    return `${name}="${escapeXml(paint.fallback)}"`;
+  }
+  let attributes = attribute("fill", fill);
+  if (stroke !== undefined) attributes += " " + attribute("stroke", stroke);
+  if (strokeWidth !== undefined) styles.push(`stroke-width: ${number(strokeWidth)}`);
+  if (styles.length) attributes += ` style="${escapeXml(styles.join("; "))}"`;
+  return attributes;
 }
 
 /** Chooses readable text for the model's hexadecimal header color. */
@@ -49,29 +66,29 @@ export class SvgDrawing {
     this.maxY = Math.max(this.maxY, rect.y + rect.height + stroke / 2);
   }
 
-  rect(rect: Rectangle, fill: string, {
+  rect(rect: Rectangle, fill: Paint, {
     stroke = "none", radius = 0, fillOpacity = 1,
-  }: { stroke?: string; radius?: number; fillOpacity?: number } = {}): string {
+  }: { stroke?: Paint; radius?: number; fillOpacity?: number } = {}): string {
     this.include(rect, stroke === "none" ? 0 : 1);
-    return `<rect class="shape" x="${number(rect.x)}" y="${number(rect.y)}" width="${number(rect.width)}" height="${number(rect.height)}" rx="${number(radius)}" fill="${escapeXml(fill)}"${fillOpacity === 1 ? "" : ` fill-opacity="${number(fillOpacity)}"`}${stroke === "none" ? "" : ` stroke="${escapeXml(stroke)}"`}/>`;
+    return `<rect class="shape" x="${number(rect.x)}" y="${number(rect.y)}" width="${number(rect.width)}" height="${number(rect.height)}" rx="${number(radius)}" ${paintAttributes(fill, stroke === "none" ? undefined : stroke)}${fillOpacity === 1 ? "" : ` fill-opacity="${number(fillOpacity)}"`}/>`;
   }
 
-  path(points: Point[], stroke: string, {
+  path(points: Point[], stroke: Paint, {
     closed = false, fill = "none", dashed = false, width = 2,
-  }: { closed?: boolean; fill?: string; dashed?: boolean; width?: number } = {}): string {
+  }: { closed?: boolean; fill?: Paint; dashed?: boolean; width?: number } = {}): string {
     if (!points.length) return "";
     for (const point of points) this.include({ ...point, width: 0, height: 0 }, width);
     const d = points.map((point, index) => `${index ? "L" : "M"}${number(point.x)} ${number(point.y)}`).join(" ") + (closed ? " Z" : "");
     const classes = ["relationship", dashed ? "dashed" : "", width === 12 ? "hit-area" : ""].filter(Boolean).join(" ");
-    return `<path class="${classes}" d="${d}" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}"${width === 2 || width === 12 ? "" : ` style="stroke-width:${number(width)}"`}/>`;
+    return `<path class="${classes}" d="${d}" ${paintAttributes(fill, stroke, width === 2 || width === 12 ? undefined : width)}/>`;
   }
 
   /** Renders explicit baselines without CSS layout or dominant-baseline differences. */
-  text(value: string, x: number, y: number, fill: string, anchor: "start" | "middle" = "start"): string {
+  text(value: string, x: number, y: number, fill: Paint, anchor: "start" | "middle" = "start"): string {
     const lines = value.split(/\r?\n/);
     const width = Math.max(0, ...lines.map(line => textWidth(line, this.options.fontSize)));
     this.include({ x: x - (anchor === "middle" ? width / 2 : 0), y, width, height: lines.length * this.lineHeight });
-    return `<text fill="${escapeXml(fill)}"${anchor === "middle" ? ' text-anchor="middle"' : ""} xml:space="preserve">${lines.map((line, index) =>
+    return `<text ${paintAttributes(fill)}${anchor === "middle" ? ' text-anchor="middle"' : ""} xml:space="preserve">${lines.map((line, index) =>
       `<tspan x="${number(x)}" y="${number(y + this.options.fontSize + index * this.lineHeight)}">${escapeXml(line)}</tspan>`).join("")}</text>`;
   }
 
@@ -97,8 +114,12 @@ export class SvgDrawing {
     const y = empty ? 0 : this.minY - this.options.padding;
     const width = empty ? Math.max(1, this.options.padding * 2) : Math.max(1, this.maxX - this.minX + 2 * this.options.padding);
     const height = empty ? Math.max(1, this.options.padding * 2) : Math.max(1, this.maxY - this.minY + 2 * this.options.padding);
-    const background = this.options.background === "transparent" ? "" :
-      `<rect x="${number(x)}" y="${number(y)}" width="${number(width)}" height="${number(height)}" fill="${escapeXml(color(this.options.background, this.options.palette.body))}"/>`;
+    const fill = typeof this.options.background === "string"
+      ? color(this.options.background, this.options.palette.body) : this.options.background;
+    const background = fill === "transparent" ? "" :
+      `<rect x="${number(x)}" y="${number(y)}" width="${number(width)}" height="${number(height)}" ${paintAttributes(fill)}/>`;
+    const canvasStyle = typeof fill === "string" ? "" : ` background-color: ${fill.css};`;
+    const scheme = this.options.theme === undefined ? ` style="color-scheme: light dark;${canvasStyle}"` : "";
     const stylesheet = `<style>
   .dataspecer-diagram .shape { stroke-width: 1; }
   .dataspecer-diagram path.relationship { stroke-width: 2; stroke-linejoin: round; }
@@ -106,7 +127,7 @@ export class SvgDrawing {
   .dataspecer-diagram path.hit-area { stroke-width: 12; pointer-events: stroke; }
   .dataspecer-diagram a { cursor: pointer; }
 </style>`;
-    const svg = `<svg class="dataspecer-diagram" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${number(width)}" height="${number(height)}" viewBox="${number(x)} ${number(y)} ${number(width)} ${number(height)}" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif" font-size="${number(this.options.fontSize)}" font-weight="400" text-anchor="start" fill="${this.options.palette.text}">\n${stylesheet}\n\n${background ? `<!-- Background -->\n${background}\n\n` : ""}${content}\n</svg>`;
+    const svg = `<svg class="dataspecer-diagram"${scheme} xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${number(width)}" height="${number(height)}" viewBox="${number(x)} ${number(y)} ${number(width)} ${number(height)}" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif" font-size="${number(this.options.fontSize)}" font-weight="400" text-anchor="start" fill="${this.options.palette.text}">\n${stylesheet}\n\n${background ? `<!-- Background -->\n${background}\n\n` : ""}${content}\n</svg>`;
     // Keep text elements intact: whitespace inside xml:space="preserve" is visible.
     const lines = svg.split(/(<text\b[\s\S]*?<\/text>)/g)
       .map((part, index) => index % 2 ? part : part.replace(/></g, ">\n<"))

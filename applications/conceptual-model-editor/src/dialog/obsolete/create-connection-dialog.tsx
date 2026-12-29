@@ -20,11 +20,10 @@ import { DialogDetailRow } from "../../components/dialog/dialog-detail-row";
 import { DialogColoredModelHeaderWithModelSelector } from "../../components/dialog/dialog-colored-model-header";
 import { configuration, t } from "../../application";
 import { DialogProps, DialogWrapper } from "../dialog-api";
-import { filterInMemoryModels } from "../../util/model-utils";
-import { findSourceModelOfEntity } from "../../service/model-service";
 import { generateName } from "../../util/name-utils";
 import { getDomainAndRange } from "../../util/relationship-utils";
 import { ClassesContext } from "../../context/classes-context";
+import { EntityModel } from "@dataspecer/core-v2";
 
 
 export enum ConnectionType {
@@ -73,7 +72,7 @@ export const createConnectionDialog = (
   source: SemanticModelClass,
   target: SemanticModelClass,
   language: string,
-  onConfirm: (state: CreateConnectionState) => void,
+  onConfirm: (state: CreateConnectionState) => void | Promise<void>,
 ): DialogWrapper<CreateConnectionState> => {
   return {
     label: "create-connection-dialog.label",
@@ -84,7 +83,7 @@ export const createConnectionDialog = (
     validate: null,
     onConfirm: (state) => {
       nextOpenConnectionType = state.type;
-      onConfirm(state);
+      return onConfirm(state);
     },
     onClose: null,
   };
@@ -97,10 +96,11 @@ export function createCreateConnectionState(
   language: string,
 ): CreateConnectionState {
   const models = filterInMemoryModels(classesContext.semanticModelsList);
-  const owner = findSourceModelOfEntity(source.id, classesContext.semanticModels);
+  const ownerId = classesContext.sourceModelOfEntityMap.get(source.id);
+  const owner = ownerId === undefined ? null : classesContext.semanticModels.get(ownerId);
   // Check we have an owner as a semantic model we can write to.
   let model;
-  if (owner === null || !(owner instanceof InMemorySemanticModel)) {
+  if (owner === null || !(owner instanceof InMemorySemanticModel) || !!owner.getMainEntity()?.source) {
     model = models[0];
   } else {
     model = owner;
@@ -123,6 +123,11 @@ export function createCreateConnectionState(
     models,
   };
 }
+
+const filterInMemoryModels = (models: EntityModel[]) => {
+  return models.filter((m): m is InMemorySemanticModel => m instanceof InMemorySemanticModel && !m.getMainEntity()?.source);
+};
+
 
 const CreateConnectionDialog = (props: DialogProps<CreateConnectionState>) => {
   const language = props.state.language;

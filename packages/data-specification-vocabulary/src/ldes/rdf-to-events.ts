@@ -1,7 +1,7 @@
 import * as N3 from "n3";
 
 import { OwlPropertyType, type OwlClass, type OwlProperty } from "@dataspecer/lightweight-owl";
-import type { LanguageString, TermProfile } from "../semantic-model/dsv-model.ts";
+import { isClassProfile, type LanguageString, type TermProfile } from "../semantic-model/dsv-model.ts";
 import { stringN3ToRdf } from "../semantic-model/n3-reader.ts";
 import { rdfToDsv } from "../semantic-model/rdf-to-dsv.ts";
 import type { LdesEvent, LdesEventKind, LdesEventStream, LdesResourceSnapshot, LdesVersion } from "./ldes-model.ts";
@@ -143,24 +143,32 @@ function loadEvent(
     ...(version === null ? {} : { version }),
     sequence: Number(reader.literal(DATASPECER_LDES.sequence) ?? 0),
     snapshot: kind === "delete" ? null
-      : loadSnapshot(memberIri, iri, types, reader, termProfilesByMemberIri),
+      : loadSnapshot(memberIri, iri, types, reader, quadsBySubject, termProfilesByMemberIri),
     ...(replacedByIri === null ? {} : { replacedByIri }),
   };
 }
 
 /**
- * Loads the snapshot, restoring the canonical IRI of the resource in it.
+ * Loads the snapshot, restoring the canonical IRIs of the resources in it.
  */
 function loadSnapshot(
   memberIri: string,
   iri: string,
   types: string[],
   reader: MemberReader,
+  quadsBySubject: Map<string, N3.Quad[]>,
   termProfilesByMemberIri: Map<string, TermProfile>,
 ): LdesResourceSnapshot | null {
   const termProfile = termProfilesByMemberIri.get(memberIri);
   if (termProfile !== undefined) {
-    return { kind: "term-profile", termProfile: { ...termProfile, iri } };
+    const snapshot = { ...termProfile, iri };
+    if (isClassProfile(snapshot)) {
+      snapshot.controlledVocabularyAssignments = snapshot.controlledVocabularyAssignments.map(assignment => ({
+        ...assignment,
+        iri: new MemberReader(quadsBySubject.get(assignment.iri) ?? []).iri(DCT.isVersionOf) ?? assignment.iri,
+      }));
+    }
+    return { kind: "term-profile", termProfile: snapshot };
   }
   if (types.includes(OWL.Class.value) || types.includes(RDFS.Class.value)) {
     const owlClass: OwlClass = {

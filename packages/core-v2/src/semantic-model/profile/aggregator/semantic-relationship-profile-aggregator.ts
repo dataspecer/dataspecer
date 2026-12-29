@@ -49,6 +49,8 @@ function aggregateSemanticModelRelationshipProfile(
     // Now the properties defined by the type.
     id: profile.id,
     type: ["relationship-profile", "aggregate"],
+    sources: [...new Set(profile.ends.flatMap(end => end.profiling))]
+      .map(getProfiled).filter(entity => entity !== null),
     // The most complex part are the ends.
     // They match based on their ordering.
     ends: profile.ends.map((end, index) => {

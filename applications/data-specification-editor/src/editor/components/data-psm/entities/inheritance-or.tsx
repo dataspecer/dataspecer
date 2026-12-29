@@ -1,3 +1,4 @@
+import { DataPsmEntityContent } from "../common/entity-content";
 import React, { memo, useMemo } from "react";
 import { ObjectContext, ORContext } from "../data-psm-row";
 import { InheritanceOrTree } from "../common/use-inheritance-or";
@@ -14,9 +15,9 @@ export const InheritanceOr: React.FC<{ iri: string; inheritanceOrTree: Inheritan
   const { t } = useTranslation("psm");
 
   const thisEndRow = (
-    <>
+    <DataPsmEntityContent iri={props.iri}>
       <Span sx={sxStyles.or}> {t("with specializations")}</Span>
-    </>
+    </DataPsmEntityContent>
   );
 
   const endRow = props.endRow ? [thisEndRow, ...props.endRow] : [thisEndRow];

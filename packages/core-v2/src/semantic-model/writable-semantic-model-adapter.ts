@@ -36,6 +36,9 @@ export class WritableSemanticModelAdapter extends SemanticModelAdapter {
   }
 
   public executeOperations(operations: Operation[]): (OperationResult | CreatedEntityOperationResult)[] {
+    if (getSemanticModelMainEntity(this.entityModel.entities)?.source) {
+      throw new Error("Vocabularies having source specified cannot be directly modified.");
+    }
     const entities = { ...this.entityModel.entities };
     const { result, updated, removed } = applyOperationsToSemanticModel(entities, operations);
     this.entityModel.change(updated, removed);
@@ -61,7 +64,7 @@ function normalizeAssignments(entities: EntityRecord | undefined): EntityRecord 
  * Returns entities that represent the semantic model based on the provided serialization.
  */
 export function serializationToSemanticModelEntities(serialization: unknown): EntityRecord {
-  const modelDescriptor = { ...(serialization as any) };
+  const { modelId, ...modelDescriptor } = serialization as any;
 
   const modelAlias = modelDescriptor.modelAlias;
   delete modelDescriptor.modelAlias;
@@ -88,7 +91,7 @@ export function serializationToSemanticModelEntities(serialization: unknown): En
 
   const mainEntity = {
     ...modelDescriptor,
-    id: modelDescriptor.modelId,
+    id: modelId,
     type: [LOCAL_SEMANTIC_MODEL],
   } as MainSemanticModelEntity;
 

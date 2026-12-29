@@ -5,7 +5,7 @@ import { CloseDialogButton } from "@/editor/components/detail/components/close-d
 import { dialog } from "@/editor/dialog";
 import { useAsyncMemo } from "@/editor/hooks/use-async-memo";
 import { cn } from "@/lib/utils";
-import type { ApplicationProfileAggregator } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
+import type { ApplicationProfileAggregator } from "@dataspecer/specification/hierarchical-semantic-aggregator";
 import { V1 } from "@dataspecer/core-v2/model/known-models";
 import { coreResourceToEntity, type CoreResource } from "@dataspecer/core/core";
 import type { LanguageString } from "@dataspecer/core/core/core-resource";

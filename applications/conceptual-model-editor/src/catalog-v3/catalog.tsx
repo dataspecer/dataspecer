@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { List, AutoSizer } from "react-virtualized";
+import { List } from "react-virtualized";
+import { AutoSizer } from "react-virtualized-auto-sizer";
 
 import {
   isSemanticClass,
@@ -87,8 +88,8 @@ export const Catalog = () => {
       <CatalogTabHeader state={state} controller={presenter} />
       <CatalogSearchBar state={state} controller={presenter} />
       <div className="h-full mx-2" onClick={onClick}>
-        <AutoSizer>
-          {({ width, height }) => (
+        <AutoSizer
+          renderProp={({ width, height }) => width && height ? (
             <List
               height={height}
               rowCount={itemsCount}
@@ -96,8 +97,8 @@ export const Catalog = () => {
               rowRenderer={rendered}
               width={width}
             />
-          )}
-        </AutoSizer>
+          ) : null}
+        />
       </div>
     </div>
   );

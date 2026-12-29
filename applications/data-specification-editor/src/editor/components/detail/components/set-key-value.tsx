@@ -1,3 +1,4 @@
+import { useReadOnly } from "../../helper/read-only-context";
 import { TableContainer, Paper, TableHead, TableRow, TableCell, TableBody, TextField, IconButton, Table } from "@mui/material";
 import { useMemo, useState } from "react";
 import AddIcon from "@mui/icons-material/Add";
@@ -20,6 +21,7 @@ export interface SetKeyValueProps {
  * This component allows to set and modify IRI kes.
  */
 export const SetKeyValue = (props: SetKeyValueProps) => {
+  const readOnly = useReadOnly();
   const sortedKeyValue = useMemo(() => Object.entries(props.currentKV).sort(([A], [B]) => A.localeCompare(B)), [props.currentKV]);
 
   return (
@@ -52,14 +54,14 @@ export const SetKeyValue = (props: SetKeyValueProps) => {
               }}
             />
           ))}
-          <Row
+          {!readOnly && <Row
             create
             onChange={(newK, newV) => {
               const newKV = { ...props.currentKV };
               newKV[newK] = newV;
               props.setCurrentKV(newKV);
             }}
-          />
+          />}
         </TableBody>
       </Table>
     </TableContainer>
@@ -79,6 +81,7 @@ function Row({
   onChange: (k: string, v: string) => void;
   create?: boolean;
 }) {
+  const readOnly = useReadOnly();
   const [isBeingModified, setIsBeingModified] = useState(create || false);
   if (isBeingModified) {
     return (
@@ -102,10 +105,10 @@ function Row({
         <TableCell>
           <div style={{ display: "flex", gap: 1, alignItems: "center" }}>
             <div style={{ flexGrow: 1, overflow: "hidden", overflowWrap: "anywhere" }}>{v}</div>
-            <IconButton size="small" onClick={() => setIsBeingModified(true)}>
+            <IconButton disabled={readOnly} size="small" onClick={() => setIsBeingModified(true)}>
               <EditTwoToneIcon fontSize="small" />
             </IconButton>
-            <IconButton color="error" size="small" onClick={onDelete}>
+            <IconButton disabled={readOnly} color="error" size="small" onClick={onDelete}>
               <DeleteTwoToneIcon fontSize="small" />
             </IconButton>
           </div>

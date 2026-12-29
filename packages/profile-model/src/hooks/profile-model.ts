@@ -1,4 +1,3 @@
-import type { SemanticModelAggregator } from "@dataspecer/core-v2/hierarchical-semantic-aggregator";
 import { applyOperationsToSemanticModel } from "@dataspecer/core-v2/semantic-model";
 import type { EntityRecord } from "@dataspecer/core/entity-model";
 import type { ProfileOperation } from "../profile-model.ts";
@@ -19,13 +18,8 @@ export interface ProfileEvolutionInput {
   operations: ProfileOperation[];
   /** Entities of the dependent (child) profile model. */
   profileEntities: EntityRecord;
-  /**
-   * Builds an aggregator over the given models whose aggregated entities
-   * represent the upstream profile with inherited values resolved. Typically
-   * `build` from `@dataspecer/specification/aggregator-builder` (this package
-   * cannot depend on it directly, the dependency would be circular).
-   */
-  buildAggregator: (models: Record<string, EntityRecord>) => SemanticModelAggregator;
+  /** Resolves the upstream profile's effective entities at the given model state. */
+  aggregate: (models: Record<string, EntityRecord>) => EntityRecord;
 }
 
 /**
@@ -46,27 +40,18 @@ export interface ProfileEvolutionInput {
  * semantics.
  */
 export function analyzeProfileEvolution(input: ProfileEvolutionInput): EvolutionAnalysis {
-  const { models, upstreamModelId, operations, profileEntities, buildAggregator } = input;
+  const { models, upstreamModelId, operations, profileEntities, aggregate } = input;
 
   const upstreamBefore = models[upstreamModelId] ?? {};
-  const aggregatedBefore = getAggregatedRecord(buildAggregator(models));
+  const aggregatedBefore = aggregate(models);
 
   const upstreamAfter = { ...upstreamBefore };
   applyOperationsToSemanticModel(upstreamAfter, operations);
-  const aggregatedAfter = getAggregatedRecord(
-    buildAggregator({ ...models, [upstreamModelId]: upstreamAfter }));
+  const aggregatedAfter = aggregate({ ...models, [upstreamModelId]: upstreamAfter });
 
   return {
     upstreamBefore: aggregatedBefore,
     upstreamAfter: aggregatedAfter,
     items: deriveEvolutionItems(aggregatedBefore, aggregatedAfter, profileEntities),
   };
-}
-
-function getAggregatedRecord(aggregator: SemanticModelAggregator): EntityRecord {
-  const result: EntityRecord = {};
-  for (const wrapped of Object.values(aggregator.getAggregatedEntities())) {
-    result[wrapped.aggregatedEntity.id] = wrapped.aggregatedEntity;
-  }
-  return result;
 }

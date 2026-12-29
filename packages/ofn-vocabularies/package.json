@@ -1,0 +1,25 @@
+{
+  "name": "@dataspecer/ofn-vocabularies",
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./lib/index.js",
+    "./import": "./lib/import/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@dataspecer/core": "*",
+    "@dataspecer/core-v2": "*",
+    "@dataspecer/rdfs": "*",
+    "n3": "^2.13.12"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/n3": "^1.26.6",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

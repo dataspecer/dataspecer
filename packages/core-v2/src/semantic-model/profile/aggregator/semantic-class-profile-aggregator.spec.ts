@@ -36,6 +36,7 @@ describe("SemanticClassProfileAggregator", () => {
     const expected: AggregatedProfiledSemanticModelClass = {
       id: "1",
       type: ["class-profile", "aggregate"],
+      sources: [],
       iri: ":1",
       name: { "": "name" },
       nameFromProfiled: null,
@@ -105,6 +106,7 @@ describe("SemanticClassProfileAggregator", () => {
     const expected: AggregatedProfiledSemanticModelClass = {
       id: "1",
       type: ["class-profile", "aggregate"],
+      sources: dependencies,
       iri: ":1",
       name: { "": "name-2" },
       nameFromProfiled: "2",
@@ -157,6 +159,7 @@ describe("SemanticClassProfileAggregator", () => {
     const expected: AggregatedProfiledSemanticModelClass = {
       id: "1",
       type: ["class-profile", "aggregate"],
+      sources: dependencies,
       iri: ":1",
       name: { "cs": "name" },
       nameFromProfiled: null,
@@ -206,6 +209,7 @@ describe("SemanticClassProfileAggregator", () => {
     } satisfies SemanticModelClass, {
       id: "profile-2",
       type: ["class-profile", "aggregate"],
+      sources: [],
       iri: ":profile-2",
       name: null,
       nameFromProfiled: null,
@@ -271,6 +275,7 @@ describe("SemanticClassProfileAggregator", () => {
     const actual = SemanticClassProfileAggregator.aggregate(
       profile, [profileA, controlledVocabularyA, cvOwn]);
     expect(actual.controlledVocabularies).toStrictEqual(["cv-a", "cv-own"]);
+    expect(actual.sources).toStrictEqual([profileA]);
   });
 
   it("Own assignment removes the inherited one it replaces.", () => {

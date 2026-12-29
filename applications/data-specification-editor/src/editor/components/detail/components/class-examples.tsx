@@ -1,3 +1,4 @@
+import { useReadOnly } from "../../helper/read-only-context";
 import * as React from "react";
 import {memo, useEffect, useState} from "react";
 import {useResource} from "@dataspecer/federated-observable-store-react/use-resource";
@@ -19,7 +20,7 @@ import {dialog, DialogParameters, useDialog} from "../../../dialog";
 import {DialogWrapper} from "../common";
 import DeleteIcon from '@mui/icons-material/Delete';
 import {useSaveHandler} from "../../helper/save-handler";
-import {isEqual} from "lodash";
+import { deepEqual } from "@dataspecer/utilities";
 import {useFederatedObservableStore} from "@dataspecer/federated-observable-store-react/store";
 import {SetObjectExample} from "../../../operations/set-object-example";
 import { ExtendedSemanticModelClass, isSemanticModelClass } from "@dataspecer/core-v2/semantic-model/concepts";
@@ -64,7 +65,7 @@ export const ClassExamples = memo(({pimClassIri}: {pimClassIri: string | null | 
     const Dialog = useDialog(ExamplesDialog, ["examples", "setExamples"]);
 
     useSaveHandler(
-        resource && !isEqual(examples, resource.objectExample ?? []),
+        resource && !deepEqual(examples, resource.objectExample ?? []),
         async () =>
             resource &&
             await store.executeComplexOperation(new SetObjectExample(resource.iri, examples))
@@ -121,11 +122,12 @@ const DialogInner = (props: {examples: object[], setExamples: (examples: object[
         }
     }, [props.examples, props.isOpen]);
 
+    const readOnly = useReadOnly();
     const jsonError = isFaultyJson(examples[selected]);
 
     const parsed = examples.filter(e => e.trim() !== "").map(parseJson).filter(o => o !== undefined);
     useSaveHandler(
-        !isEqual(parsed, props.examples),
+        !deepEqual(parsed, props.examples),
         () => {
             props.setExamples(parsed);
         }
@@ -140,7 +142,7 @@ const DialogInner = (props: {examples: object[], setExamples: (examples: object[
                             primary={t("example") + " " + (index + 1)}
                         />
                         <ListItemSecondaryAction>
-                            <IconButton
+                            <IconButton disabled={readOnly}
                                 edge="end"
                                 aria-label="delete"
                                 onClick={() => {
@@ -154,7 +156,7 @@ const DialogInner = (props: {examples: object[], setExamples: (examples: object[
                             </IconButton>
                         </ListItemSecondaryAction>
                     </ListItemButton>)}
-                    <ListItemButton selected={selected === examples.length} onClick={() => setSelected(examples.length)}>
+                    <ListItemButton disabled={readOnly} selected={selected === examples.length} onClick={() => setSelected(examples.length)}>
                         <ListItemText
                             primary={t("example") + " " + (examples.length + 1)}
                         />
@@ -164,7 +166,7 @@ const DialogInner = (props: {examples: object[], setExamples: (examples: object[
             <Grid item xs={8}>
                 <Typography variant={'h6'} sx={{mb: 2}}>Example {selected + 1}</Typography>
                 {t("help text")}
-                <TextField
+                <TextField disabled={readOnly}
                     multiline
                     fullWidth
                     value={examples[selected] ?? ""}

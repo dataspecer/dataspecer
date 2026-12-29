@@ -20,6 +20,7 @@
     "./conceptual-model/transformation/filter-by-structural": "./lib/conceptual-model/transformation/filter-by-structural.js",
     "./generator/artefact-generator-context": "./lib/generator/artefact-generator-context.js",
     "./generator": "./lib/generator/index.js",
+    "./structure-model/helper/controlled-vocabulary-rules": "./lib/structure-model/helper/controlled-vocabulary-rules.js",
     "./structure-model/helper/is-recursive": "./lib/structure-model/helper/is-recursive.js",
     "./structure-model": "./lib/structure-model/index.js",
     "./structure-model/model": "./lib/structure-model/model/index.js",
@@ -33,13 +34,14 @@
     "./structure-model/transformation": "./lib/structure-model/transformation/index.js"
   },
   "dependencies": {
+    "@dataspecer/controlled-vocabulary-model": "*",
     "@dataspecer/core": "*",
     "@dataspecer/core-v2": "*"
   },
   "devDependencies": {
-    "eslint": "^10.12.0",
-    "typescript": "^7.0.2",
-    "vitest": "^5.0.3"
+    "eslint": "^10.17.0",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "browser": {
     "buffer": false
