@@ -253,12 +253,13 @@ function edgeLabel(
   const padding = centered ? 5 : 2;
   const backing = { x: x - padding, y: y - padding, width: width + 2 * padding, height: height + 2 * padding };
   const radius = centered ? 15 : 0;
-  let result = drawing.rect(backing, drawing.options.palette.body, { radius });
+  const { edgePalette } = drawing.options;
+  let result = drawing.rect(backing, edgePalette.body, { radius });
   result += drawing.rect(backing, modelColor, { radius, fillOpacity: drawing.options.theme === "dark" ? 0.2 : 0.1 });
   for (const row of lines) {
     for (const line of row.text.split(/\r?\n/)) {
       result += drawing.text(line, x + width / 2, y - drawing.options.fontSize * 0.2,
-        row.muted ? drawing.options.palette.muted : drawing.options.palette.text, "middle");
+        row.muted ? edgePalette.muted : edgePalette.text, "middle");
       y += drawing.lineHeight;
     }
   }
@@ -291,11 +292,11 @@ function renderEdge(
   }
   const points = route(source.rect, target.rect, visual.waypoints, source === target);
   const modelColor = color(model.color(reference), "#9fbdff");
-  const stroke = profileLink ? options.palette.border : modelColor;
+  const stroke = profileLink ? options.edgePalette.border : modelColor;
   let path = drawing.path(points, stroke, { dashed: profileLink });
   path += drawing.path(arrowhead(points), stroke, {
     closed: generalization || profileLink,
-    fill: generalization || profileLink ? options.palette.body : "none",
+    fill: generalization || profileLink ? options.edgePalette.body : "none",
   });
   const centerRows: Row[] = profileLink ? [{ text: "<<profile>>" }] : [];
   if (!profileLink && isRelationship(reference.entity)) {

@@ -82,14 +82,54 @@ describe("visual-model SVG", () => {
     expect(svg).not.toContain("#cbd5e1");
   });
 
-  it.each(["light", "dark", "transparent"] as const)("serializes a safe %s SVG", async (mode) => {
+  it("adapts the canvas, labels and profile links while keeping model and node colors", () => {
+    const document = parse(render());
+    const root = document.documentElement;
+    expect(root.getAttribute("style")).toContain("color-scheme: light dark");
+    expect(root.getAttribute("style")).toContain("background-color: light-dark(white, black)");
+    const canvas = document.getElementsByTagName("rect")[0];
+    expect(canvas.getAttribute("fill")).toBe("white");
+    expect(canvas.getAttribute("style")).toContain("fill: light-dark(white, black)");
+
+    const groups = Array.from(document.getElementsByTagName("g"));
+    const labels = groups.find(group => group.getAttribute("class") === "relationship" && group.textContent!.includes("Works for"))!;
+    expect(labels.getElementsByTagName("rect")[0].getAttribute("style")).toContain("fill: light-dark(white, black)");
+    for (const text of Array.from(labels.getElementsByTagName("text"))) {
+      expect(text.getAttribute("fill")).toBe("black");
+      expect(text.getAttribute("style")).toContain("fill: light-dark(black, white)");
+    }
+
+    const profile = groups.find(group => group.getAttribute("class") === "profile-link")!;
+    const [line, arrow] = Array.from(profile.getElementsByTagName("path"));
+    expect(line.getAttribute("style")).toContain("stroke: light-dark(black, white)");
+    expect(arrow.getAttribute("style")).toContain("stroke: light-dark(black, white)");
+    expect(arrow.getAttribute("style")).toContain("fill: light-dark(white, black)");
+
+    const node = groups.find(group => group.getAttribute("class") === "class")!;
+    expect(node.getElementsByTagName("rect")[0].getAttribute("fill")).toBe("#cbd5e1");
+    expect(node.getElementsByTagName("text")[0].getAttribute("style")).toBeNull();
+  });
+
+  it("respects custom and transparent backgrounds in adaptive diagrams", () => {
+    const svg = render({ background: "#123456" });
+    expect(svg).not.toContain("background-color:");
+    const custom = elements(svg, "rect")[0];
+    expect(custom.getAttribute("fill")).toBe("#123456");
+    expect(custom.getAttribute("style")).toBeNull();
+    expect(render({ background: "transparent" })).not.toMatch(/background-color:|<!-- Background -->/);
+  });
+
+  it.each([
+    ["auto", {}], ["light", { theme: "light" }], ["dark", { theme: "dark" }],
+    ["transparent", { theme: "light", background: "transparent" }],
+  ] as const)("serializes a safe %s SVG", async (mode, options) => {
     const svg = render({
-      theme: mode === "dark" ? "dark" : "light",
-      background: mode === "transparent" ? "transparent" : undefined,
+      ...options,
       prefixes: { "https://example.org/": "ex", "https://example.org/profile/": "profile" },
       getLink: ({ entityId, modelId }) => `#${entityId ?? modelId}`,
     });
     parse(svg);
+    if (mode !== "auto") expect(svg).not.toMatch(/color-scheme|light-dark/);
     expect(svg).not.toMatch(/\sdata-[\w-]+=/);
     expect(svg).not.toContain("var(--");
     expect(svg).toContain("path.relationship { stroke-width: 2;");
