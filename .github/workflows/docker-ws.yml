@@ -9,10 +9,14 @@ on:
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: dataspecer/ws
+  # PR notifications identify the head commit while the image uses the merge commit.
+  SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   build-and-push-image:
     name: Build and push
+    outputs:
+      source_commit_title: ${{ steps.commit_meta.outputs.source_commit_title }}
     strategy:
       fail-fast: false
       matrix:
@@ -28,7 +32,7 @@ jobs:
         with:
           # Pull request events use the merge commit.
           ref: ${{ github.sha }}
-          fetch-depth: 0  # Fetch the full history for git describe
+          fetch-depth: 0  # Count all commits reachable from HEAD.
       - name: Log in to the Container registry
         uses: docker/login-action@v4
         with:
@@ -42,6 +46,7 @@ jobs:
           COMMIT_NUMBER=$(git rev-list --count HEAD)
           echo "COMMIT_DATE=${COMMIT_DATE}" >> $GITHUB_ENV
           echo "COMMIT_NUMBER=${COMMIT_NUMBER}" >> $GITHUB_ENV
+          git log -1 --format='source_commit_title=%s' "$SOURCE_COMMIT" >> "$GITHUB_OUTPUT"
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
       - name: Build and push ${{ matrix.platform }}
@@ -129,21 +134,15 @@ jobs:
 
   notify-ci-specifications:
     name: Notify CI specifications
-    needs: create_manifest
+    needs: [build-and-push-image, create_manifest]
     if: ${{ vars.CI_SPECIFICATIONS_REPOSITORY != '' }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    permissions: {}
     strategy:
       fail-fast: false
       matrix:
         tag: ${{ fromJSON(needs.create_manifest.outputs.tags_json) }}
     steps:
-      - name: Checkout source revision
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
       - name: Dispatch specification build
         env:
           # Requires Actions: Write on the target repository.
@@ -152,6 +151,7 @@ jobs:
           IMAGE_TAG: ${{ matrix.tag }}
           IMAGE_DIGEST: ${{ needs.create_manifest.outputs.image_digest }}
           SOURCE_REPOSITORY: ${{ github.repository }}
+          SOURCE_COMMIT_TITLE: ${{ needs.build-and-push-image.outputs.source_commit_title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
@@ -164,8 +164,8 @@ jobs:
             --arg tag "${IMAGE_TAG##*:}" \
             --arg image "$REGISTRY/$IMAGE_NAME@$IMAGE_DIGEST" \
             --arg repository "$SOURCE_REPOSITORY" \
-            --arg commit "$(git rev-parse HEAD)" \
-            --arg title "$(git log -1 --format=%s)" \
+            --arg commit "$SOURCE_COMMIT" \
+            --arg title "$SOURCE_COMMIT_TITLE" \
             --arg pr_number "$PR_NUMBER" \
             --arg pr_title "$PR_TITLE" \
             '{ref: "main", inputs: {
