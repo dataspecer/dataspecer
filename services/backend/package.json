@@ -29,18 +29,18 @@
     "@dataspecer/utilities": "*",
     "@dataspecer/validation": "*",
     "@dataspecer/visual-model": "*",
-    "@types/n3": "^1.26.4",
+    "@types/n3": "^1.26.6",
     "cors": "^2.8.6",
-    "express": "^5.2.1",
+    "express": "^5.3.0",
     "jsonld": "^9.0.0",
     "jszip": "^3.10.2",
-    "kysely": "^0.29.6",
-    "mime": "^4.1.0",
-    "multer": "^2.4.0",
-    "n3": "^2.13.7",
-    "node-html-parser": "^9.0.4",
-    "uuid": "^14.0.2",
-    "zod": "^4.6.5"
+    "kysely": "^0.29.10",
+    "mime": "^4.1.2",
+    "multer": "^2.5.0",
+    "n3": "^2.13.12",
+    "node-html-parser": "^9.0.22",
+    "uuid": "^14.0.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cli-progress": "^3.11.6",
@@ -48,8 +48,8 @@
     "@types/express": "^5.0.6",
     "@types/jsonld": "^1.5.15",
     "@types/multer": "^2.3.0",
-    "@types/node": "^26.6.4",
-    "typescript": "^7.0.2",
-    "vitest": "^5.0.3"
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }

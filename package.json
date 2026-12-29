@@ -6,8 +6,8 @@
     "test": "turbo test --continue"
   },
   "devDependencies": {
-    "prettier": "^3.9.9",
-    "turbo": "^2.11.7"
+    "prettier": "^3.10.3",
+    "turbo": "^2.11.17"
   },
   "overrides": {
     "zod-validation-error": "^4.0.0"

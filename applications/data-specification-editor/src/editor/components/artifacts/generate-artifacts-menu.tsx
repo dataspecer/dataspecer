@@ -91,7 +91,7 @@ const useSaveOrCopy = (generator: string, save: boolean) => {
                     });
                     FileSaver.saveAs(data, filename, {autoBom: false});
                 } else {
-                    if (copy(artifact)) {
+                    if (await copy(artifact, {fallbackToPrompt: true})) {
                         enqueueSnackbar(t("snackbar copied to clipboard.ok"), {variant: "success"});
                     } else {
                         enqueueSnackbar(t("snackbar copied to clipboard.failed"), {variant: "error"});

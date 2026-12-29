@@ -15,7 +15,7 @@ function handleEditorWillMount(m: typeof monaco) {
       'editor.background': '#0a0a0a',
     }
   });
-  m.languages.json.jsonDefaults.setDiagnosticsOptions({
+  m.json.jsonDefaults.setDiagnosticsOptions({
     enableSchemaRequest: true,
   });
 }

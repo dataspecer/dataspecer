@@ -14,12 +14,12 @@
   },
   "dependencies": {
     "@dataspecer/core": "*",
-    "n3": "^2.13.7",
-    "uuid": "^14.0.2"
+    "n3": "^2.13.12",
+    "uuid": "^14.0.3"
   },
   "devDependencies": {
-    "@types/node": "^26.6.4",
-    "typescript": "^7.0.2",
-    "vitest": "^5.0.3"
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }
