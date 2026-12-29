@@ -13,7 +13,7 @@ The assignment terms come from the controlled vocabularies extension of DSV, [DS
 | `dsv-cv` | `https://w3id.org/dsv/cv#` |
 | usage expectations | `https://w3id.org/dsv/cv/usage-expectation#` |
 
-An assignment has `dsv-cv:classProfile`, `dsv-cv:controlledVocabulary` and `dsv-cv:usageExpectation` (`must`, `at-least-1`, `recommended` or `may`). The application profile links to its catalog with `dsv:controlledVocabularies`.
+An assignment has `dsv-cv:classProfile`, `dsv-cv:controlledVocabulary` and `dsv-cv:usageExpectation` (`must`, `at-least-1`, `recommended` or `may`). The application profile links to its catalog with `dsv-cv:controlledVocabularies`.
 
 **Key decision**: `dsv-cv:controlledVocabulary` points at the CV's *catalog dataset* IRI, not at the vocabulary itself (`ControlledVocabulary.references`, its `skos:ConceptScheme`) — the assignment is about the CV catalog entry (which carries title/pattern/distribution metadata), which in turn `dct:references` the actual vocabulary. See [`writeControlledVocabularyCatalogQuads`](../controlled-vocabulary-model/src/dcat-rdf.ts).
 

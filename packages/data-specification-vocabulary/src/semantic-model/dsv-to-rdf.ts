@@ -77,8 +77,8 @@ export async function dsvToRdf(
   const prefixes = {
     ...(model.iri ? {"": model.iri} : {}),
     ...effectiveConfiguration.prefixes,
-    // Declared only when the model has controlled vocabulary assignments.
-    ...(hasAssignments ? { "dsv-cv": DSV_CV_PREFIX } : {}),
+    // Declared only when the model has controlled vocabulary assignments or a catalog.
+    ...(hasAssignments || catalog ? { "dsv-cv": DSV_CV_PREFIX } : {}),
     // Only relevant (and only added) when a catalog is actually embedded -
     // an otherwise-unused prefix on every dsv.ttl would be noise.
     ...(catalog ? { "dcat": "http://www.w3.org/ns/dcat#", "sh": "http://www.w3.org/ns/shacl#" } : {}),
@@ -141,7 +141,7 @@ export class DsvWriter {
     this.addType(this.model.iri, PROF.Profile);
     this.addType(this.model.iri, DSV.ApplicationProfile);
     if (this.embeddedCatalogIri) {
-      this.addIri(this.model.iri, DSV.controlledVocabularies, this.embeddedCatalogIri);
+      this.addIri(this.model.iri, DSV_CV.controlledVocabularies, this.embeddedCatalogIri);
     }
     this.model.classProfiles
       .forEach(item => this.writeClassProfile(item));
