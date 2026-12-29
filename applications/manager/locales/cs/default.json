@@ -49,6 +49,7 @@
   "edit-controlled-vocabulary": "Upravit",
   "created": "Vytvořeno {{val, datetime(dateStyle: short)}}",
   "data specification button": "Upravovat datové struktury",
+  "editor popup blocked": "Pro otevření editoru v novém okně povolte vyskakovací okna.",
   "data specification reload": "Znovu načíst datovou specifikaci",
   "dataspecer-packages": "správce projektů",
   "delete-resource": {
@@ -83,6 +84,17 @@
   },
   "format as json": "Formátovat jako JSON",
   "generate application": "Vygenerovat aplikaci",
+  "validation": {
+    "title": "Validovat specifikaci",
+    "loading": "Probíhá kontrola modelů…",
+    "failed": "Validace selhala.",
+    "valid": "Nebyly nalezeny žádné problémy.",
+    "again": "Zkontrolovat znovu",
+    "specification": "Specifikace",
+    "error": "Chyba",
+    "warning": "Varování",
+    "info": "Informace"
+  },
   "history button": "Historie a propagace změn",
   "history button pending evolution": "Historie a propagace změn (čeká na vyřízení)",
   "ID": "ID",

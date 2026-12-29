@@ -49,6 +49,7 @@
   "edit-controlled-vocabulary": "Edit",
   "created": "Created on {{val, datetime(dateStyle: short)}}",
   "data specification button": "Edit data structures",
+  "editor popup blocked": "Allow pop-ups to open the editor in a new window.",
   "data specification reload": "Reload data specification",
   "dataspecer-packages": "packages",
   "delete-resource": {
@@ -83,6 +84,17 @@
   },
   "format as json": "Format as json",
   "generate application": "Generate the application",
+  "validation": {
+    "title": "Validate specification",
+    "loading": "Checking models…",
+    "failed": "Validation failed.",
+    "valid": "No problems found.",
+    "again": "Check again",
+    "specification": "Specification",
+    "error": "Error",
+    "warning": "Warning",
+    "info": "Information"
+  },
   "history button": "History and change propagation",
   "history button pending evolution": "History and change propagation (pending evolution)",
   "ID": "ID",

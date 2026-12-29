@@ -17,6 +17,8 @@
     "@dataspecer/ofn-vocabularies": "*",
     "@dataspecer/rdfs": "*",
     "@dataspecer/specification": "*",
+    "@dataspecer/structure-model": "*",
+    "@dataspecer/validation": "*",
     "@dataspecer/visual-model": "*",
     "@monaco-editor/react": "^4.6.0",
     "@radix-ui/react-checkbox": "^1.4.4",

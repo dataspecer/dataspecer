@@ -4,7 +4,7 @@ import { TagBadge, TagName } from "@/components/tag";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { API_SPECIFICATION_MODEL, APPLICATION_GRAPH, CONTROLLED_VOCABULARY_MODEL, LOCAL_PACKAGE, VISUAL_MODEL, V1 } from "@dataspecer/core-v2/model/known-models";
 import { LanguageString } from "@dataspecer/core/core/core-resource";
-import { BookOpen, ChevronDown, ChevronRight, CircuitBoard, CloudDownload, Code, Copy, EllipsisVertical, FileText, Folder, FolderDown, History, Import, NotepadTextDashed, Pencil, Plus, RotateCw, Search, Shapes, Tag, Tags, Trash2, WandSparkles } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronRight, CircuitBoard, ClipboardCheck, CloudDownload, Code, Copy, EllipsisVertical, FileText, Folder, FolderDown, History, Import, NotepadTextDashed, Pencil, Plus, RotateCw, Search, Shapes, Tag, Tags, Trash2, WandSparkles } from "lucide-react";
 import { useCallback, useContext, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "next-themes";
@@ -34,6 +34,7 @@ import { ReloadResource } from "./dialog/reload-resource";
 import { AddImported } from "./dialog/add-imported";
 import { stopPropagation } from "./utils/events";
 import { ModifyTagsDialog } from "./dialog/modify-tags";
+import { ValidationDialog } from "./dialog/validation";
 
 export function lng(text: LanguageString | undefined): string | undefined {
   return text?.["cs"] ?? text?.["en"];
@@ -204,6 +205,18 @@ const Row = React.memo(({ iri, parentIri, onTagSelect }: { iri: string, parentIr
           <TooltipContent>
             <p>{t("conceptual editor button")}</p>
           </TooltipContent>
+        </Tooltip>
+      }
+
+      {parentIri === LOCAL_ROOT_IRI && resource.types.includes(LOCAL_PACKAGE) &&
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon" className="shrink-0" aria-label={t("validation.title")}
+              onClick={stopPropagation(() => openModal(ValidationDialog, { iri }))}>
+              <ClipboardCheck className="h-4 w-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{t("validation.title")}</TooltipContent>
         </Tooltip>
       }
 

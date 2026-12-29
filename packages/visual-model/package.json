@@ -11,11 +11,13 @@
   },
   "exports": {
     ".": "./lib/index.js",
-    "./executor": "./lib/executor/index.js"
+    "./executor": "./lib/executor/index.js",
+    "./validation": "./lib/validation/index.js"
   },
   "dependencies": {
     "@dataspecer/core": "*",
-    "@dataspecer/utilities": "*"
+    "@dataspecer/utilities": "*",
+    "@dataspecer/validation": "*"
   },
   "devDependencies": {
     "@types/node": "^26.6.4",

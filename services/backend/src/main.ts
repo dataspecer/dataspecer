@@ -30,6 +30,7 @@ import {
 } from "./routes/resource.ts";
 import { getSimplifiedSemanticModel, setSimplifiedSemanticModel } from "./routes/simplified-semantic-model.ts";
 import { getSystemData } from "./routes/system.ts";
+import { validate } from "./routes/validate.ts";
 import { useStaticSpaHandler } from "./static.ts";
 import { newApplicationProfile } from "./routes/new.ts";
 import { getOfnVocabularies } from "./routes/ofn-vocabularies.ts";
@@ -139,6 +140,8 @@ application.put(apiBasename + "/simplified-semantic-model", setSimplifiedSemanti
 // Experimental features
 
 application.post(apiBasename + "/experimental/lightweight-owl-from-simplified.ttl", getLightweightOwlFromSimplified);
+
+application.get(apiBasename + "/validate", validate);
 
 // Generate artifacts
 
