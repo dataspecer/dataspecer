@@ -8,7 +8,7 @@ import { createDefaultApplicationProfileBuilder } from "./default-dsv-model-buil
 
 const PROFILE_IRI = "http://example.com/profile";
 const CATALOG_IRI = "http://example.com/controlled-vocabulary-catalog/package-1";
-const DSV_CONTROLLED_VOCABULARIES = "https://w3id.org/dsv#controlledVocabularies";
+const DSV_CONTROLLED_VOCABULARIES = "https://w3id.org/dsv/cv#controlledVocabularies";
 
 const profile: ApplicationProfile = {
   iri: PROFILE_IRI,
@@ -50,6 +50,16 @@ describe("dsvToRdf controlled vocabulary catalog link", () => {
     expect(quads.some((quad) => quad.subject.value === PROFILE_IRI
       && quad.predicate.value === RDF.type.value
       && quad.object.value === DSV.ApplicationProfile.value)).toBe(true);
+  });
+
+  test("The link uses the dsv-cv prefix even without assignments.", async () => {
+    const turtle = await dsvToRdf(profile, {
+      controlledVocabularies: [vocabulary],
+      controlledVocabularyCatalogIri: CATALOG_IRI,
+    });
+
+    expect(turtle).toContain("@prefix dsv-cv: <https://w3id.org/dsv/cv#>.");
+    expect(turtle).toContain("dsv-cv:controlledVocabularies");
   });
 
   test("There is no link without controlled vocabularies to embed.", async () => {

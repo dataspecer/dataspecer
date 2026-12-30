@@ -41,7 +41,7 @@ export async function generateLightweightOwl(entities: Record<string, SemanticMo
  * Generates Application Profile DSV representation.
  * @param controlledVocabularyCatalogIris Maps a controlled vocabulary's
  *  entity id to the IRI of the catalog it is a direct member of - used to
- *  resolve dsv:controlledVocabulary references. See createContext.
+ *  resolve dsv-cv:controlledVocabulary references. See createContext.
  * @param controlledVocabulariesToEmbed Vocabularies to embed as a DCAT
  *  catalog directly in the generated document, alongside the conceptual
  *  model - only the ones directly owned by this specification's own
