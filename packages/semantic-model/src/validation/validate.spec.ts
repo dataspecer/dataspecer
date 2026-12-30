@@ -11,22 +11,46 @@ const relationship = (id: string, domain: string | null, range: string | null) =
   id, type: ["relationship"], ends: [{ iri: id, concept: range }, { iri: null, concept: domain }],
 });
 
-it("resolves relative class and relationship end IRIs, including reversed ends and distinct models", () => {
+it("allows the same resolved IRI in distinct vocabularies and profiles", () => {
   const models = {
-    [MODEL_HIERARCHY_ID]: hierarchy,
+    [MODEL_HIERARCHY_ID]: { ...hierarchy, p: { id: "p", type: ["application-profile"] } },
     a: {
       a: { id: "a", type: [LOCAL_SEMANTIC_MODEL], baseIri: "https://example.com/" },
       r: relationship("r", "c", datatype),
     },
     b: { c: concept("c", "https://example.com/r"), d: concept("d"), e: concept("e") },
+    p: { cp: { id: "cp", type: ["class-profile"], iri: "https://example.com/r", profiling: ["c"] } },
   };
-  expect(validateSemanticModels(models, ["a"])).toEqual({});
-  const results = validateSemanticModels(models, ["a", "b"]);
-  expect(Object.values(results)).toHaveLength(2);
-  expect(Object.values(results)).toContainEqual(expect.objectContaining({
-    validationResultType: "semantic.duplicate-iri", entityIdentifier: "c", relatedEntities: [{ modelIdentifier: "a", entityIdentifier: "r" }],
-  }));
-  expect(validateSemanticModels(models, ["b", "a"])).toEqual(results);
+  expect(validateSemanticModels(models, ["a", "b", "p"])).toEqual({});
+});
+
+it.each([
+  { modelType: "vocabulary", classType: "class", relationshipType: "relationship" },
+  { modelType: "application-profile", classType: "class-profile", relationshipType: "relationship-profile" },
+])("reports collisions between classes, attributes and associations in one $modelType", ({ modelType, classType, relationshipType }) => {
+  const models = {
+    [MODEL_HIERARCHY_ID]: { m: { id: "m", type: [modelType] } },
+    m: {
+      m: { id: "m", type: [LOCAL_SEMANTIC_MODEL], baseIri: "https://example.com/" },
+      c: { id: "c", type: [classType], iri: "https://example.com/shared" },
+      attribute: { id: "attribute", type: [relationshipType], ends: [
+        { iri: "shared", concept: datatype }, { iri: null, concept: "c" },
+      ] },
+      association: { id: "association", type: [relationshipType], ends: [
+        { iri: null, concept: "c" }, { iri: "shared", concept: "c" },
+      ] },
+    },
+  };
+  const results = Object.values(validateSemanticModels(models, ["m"]));
+  const properties = { c: "iri", attribute: "ends[0].iri", association: "ends[1].iri" };
+  expect(results).toHaveLength(3);
+  for (const [id, property] of Object.entries(properties)) {
+    expect(results.find(item => item.entityIdentifier === id)).toMatchObject({
+      validationResultType: "semantic.duplicate-iri", severity: "error", modelIdentifier: "m", property,
+      relatedEntities: Object.keys(properties).filter(other => other !== id)
+        .map(entityIdentifier => ({ modelIdentifier: "m", entityIdentifier })),
+    });
+  }
 });
 
 it("reports malformed ends, missing concepts, missing targets and datatype domains separately", () => {

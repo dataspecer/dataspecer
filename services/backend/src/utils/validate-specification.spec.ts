@@ -5,10 +5,39 @@ import { PROJECT_MODEL_ID, PROJECT_MODEL_MODEL_ENTITY } from "@dataspecer/core/p
 import { isStructureModelValidationResult } from "@dataspecer/structure-model/validation";
 import { validateSpecification } from "./validate-specification.ts";
 
+const resource = (id: string, modelType: string) => ({
+  id, modelType, type: [PROJECT_MODEL_MODEL_ENTITY], label: {}, description: {}, projectId: "root",
+});
+
+it("reports duplicate class IRIs separately in a vocabulary and its application profile", () => {
+  const iri = "https://example.com/shared";
+  const models = {
+    [PROJECT_MODEL_ID]: {
+      root: { ...resource("root", LOCAL_PACKAGE), subModels: ["v", "p"] },
+      v: resource("v", LOCAL_SEMANTIC_MODEL), p: resource("p", LOCAL_SEMANTIC_MODEL),
+    },
+    v: {
+      a: { id: "a", type: ["class"], iri },
+      b: { id: "b", type: ["class"], iri },
+    },
+    p: {
+      ap: { id: "ap", type: ["class-profile"], iri, profiling: ["a"] },
+      bp: { id: "bp", type: ["class-profile"], iri, profiling: ["b"] },
+    },
+  };
+  const results = Object.values(validateSpecification("root", models));
+  expect(results).toHaveLength(4);
+  for (const [modelIdentifier, subject, other] of [
+    ["v", "a", "b"], ["v", "b", "a"], ["p", "ap", "bp"], ["p", "bp", "ap"],
+  ]) {
+    expect(results.find(result => result.entityIdentifier === subject)).toMatchObject({
+      validationResultType: "semantic.duplicate-iri", modelIdentifier,
+      relatedEntities: [{ modelIdentifier, entityIdentifier: other }],
+    });
+  }
+});
+
 it("returns a single record for local models, resolving references to read-only dependencies", () => {
-  const resource = (id: string, modelType: string) => ({
-    id, modelType, type: [PROJECT_MODEL_MODEL_ENTITY], label: {}, description: {}, projectId: "root",
-  });
   const models = {
     [PROJECT_MODEL_ID]: {
       root: { ...resource("root", LOCAL_PACKAGE), subModels: ["v", "p", "s", "d", "import"] },
