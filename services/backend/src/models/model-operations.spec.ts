@@ -1,4 +1,4 @@
-import { LOCAL_SEMANTIC_MODEL } from "@dataspecer/core-v2/model/known-models";
+import { LOCAL_SEMANTIC_MODEL, VISUAL_MODEL } from "@dataspecer/core-v2/model/known-models";
 import { changeRdfsSourceUrls, createReloadOperation } from "@dataspecer/core-v2/semantic-model/operations";
 import type { Entity, EntityRecord } from "@dataspecer/core/entity-model";
 import type { ModelIdentifier } from "@dataspecer/core/model";
@@ -13,7 +13,7 @@ import {
 import { createCreateModelOperation, createCreateProjectOperation, createRemoveModelOperation, type PackageEntity, type ProjectModelEntity } from "@dataspecer/core/project-model";
 import { describe, expect, test } from "vitest";
 import { PROJECT_MODEL_ID } from "./model-id.ts";
-import { applyOperationsToModelEntities, applyUndoOperationToModels, groupTransactionOperations, type UndoHistoryTransaction } from "./model-operations.ts";
+import { applyOperationsToModelEntities, applyUndoOperationsToModels, diffModelEntitiesToOperations, groupTransactionOperations, type UndoHistoryTransaction } from "./model-operations.ts";
 import { NAMED_BLOB_STORE_TYPE } from "./model-types.ts";
 import type { TransactionEvents } from "./transaction-model.ts";
 
@@ -53,8 +53,8 @@ async function buildHistory(transactions: { clientId: string; operations: Operat
     const { undoOperations, groups } = groupTransactionOperations(transaction.operations);
     const next: Record<ModelIdentifier, EntityRecord> = { ...states };
 
-    for (const undoOperation of undoOperations) {
-      const result = await applyUndoOperationToModels(undoOperation, history, async (modelId) => next[modelId] ?? {});
+    if (undoOperations.length > 0) {
+      const result = await applyUndoOperationsToModels(undoOperations, history, async (modelId) => next[modelId] ?? {});
       expect(result).not.toBeNull();
       Object.assign(next, result);
     }
@@ -96,7 +96,58 @@ const setUpProject = [
   { clientId: "P", operations: inProject(createCreateProjectOperation(PROJECT), createCreateModelOperation(PROJECT, LOCAL_SEMANTIC_MODEL, MODEL_A)) },
 ];
 
-describe(applyUndoOperationToModels, () => {
+describe(diffModelEntitiesToOperations, () => {
+  test.each([
+    [LOCAL_SEMANTIC_MODEL, "class", { nameProperty: "old" }],
+    [LOCAL_SEMANTIC_MODEL, "class-profile", { order: "1" }],
+    [VISUAL_MODEL, "visual-node", { color: "#ff0000" }],
+  ] as const)("replays property removal for %s / %s", (modelType, type, removed) => {
+    const previous = { e: entity("e", { type: [type], ...removed }) };
+    const next = { e: entity("e", { type: [type] }) };
+    const operations = diffModelEntitiesToOperations(MODEL_A, modelType, previous, next).map(item => item.operation);
+    expect(applyOperationsToModelEntities(MODEL_A, modelType, previous, JSON.parse(JSON.stringify(operations)))).toStrictEqual(next);
+  });
+
+  test.each(["relationship", "relationship-profile"])("replays removal of a property from a %s end", type => {
+    const previous = { r: entity("r", { type: [type], ends: [{ concept: "a" }, { concept: "b", order: "1" }] }) };
+    const next = { r: entity("r", { type: [type], ends: [{ concept: "a" }, { concept: "c" }] }) };
+    const operations = diffModelEntitiesToOperations(MODEL_A, LOCAL_SEMANTIC_MODEL, previous, next).map(item => item.operation);
+    expect(applyOperationsToModelEntities(MODEL_A, LOCAL_SEMANTIC_MODEL, previous, JSON.parse(JSON.stringify(operations)))).toStrictEqual(next);
+  });
+
+  test.each(["relationship", "relationship-profile"])("replays a change in the number of %s ends", type => {
+    const previous = { r: entity("r", { type: [type], ends: [{ concept: "a" }, { concept: "b" }] }) };
+    const next = { r: entity("r", { type: [type], ends: [{ concept: "a" }, { concept: "b" }, { concept: "c" }] }) };
+    const operations = diffModelEntitiesToOperations(MODEL_A, LOCAL_SEMANTIC_MODEL, previous, next).map(item => item.operation);
+    expect(applyOperationsToModelEntities(MODEL_A, LOCAL_SEMANTIC_MODEL, previous, JSON.parse(JSON.stringify(operations)))).toStrictEqual(next);
+  });
+});
+
+describe(applyUndoOperationsToModels, () => {
+  test("an unreachable undo target does not prevent undoing a later edit", async () => {
+    const { history, states } = await buildHistory([
+      { clientId: "old", operations: inA(createSetEntityOperation(entity("e1"))) },
+      { clientId: "new", operations: inA(createSetEntityOperation(entity("e2"))) },
+    ]);
+    history[0]!.downEvents = null;
+    const result = await applyUndoOperationsToModels(
+      [createUndoOperation("old"), createUndoOperation("missing"), createUndoOperation("new")],
+      history,
+      async modelId => states[modelId] ?? {},
+    );
+    expect(result?.[MODEL_A]).toEqual({ e1: entity("e1") });
+  });
+
+  test("an earlier unresolved undo stays ineffective when its target appears later", async () => {
+    const { history, states } = await buildHistory([
+      { clientId: "a", operations: inA(createSetEntityOperation(entity("e1"))) },
+      { clientId: "b", operations: inA(createSetEntityOperation(entity("e2"))) },
+    ]);
+    history.splice(1, 0, { clientId: "unresolved", operations: inProject(createUndoOperation("b")), downEvents: {} });
+    const result = await applyUndoOperationsToModels([createUndoOperation("a")], history, async modelId => states[modelId] ?? {});
+    expect(result?.[MODEL_A]).toEqual({ e2: entity("e2") });
+  });
+
   test("undo and redo restore an entire RDFS reload without fetching", async () => {
     const main = entity(MODEL_A, {
       type: [LOCAL_SEMANTIC_MODEL], label: {}, source: { type: "snapshot", provider: "rdfs", urls: ["https://example.com/old.ttl"] },
@@ -113,7 +164,7 @@ describe(applyUndoOperationToModels, () => {
     const { states: reloaded } = await buildHistory(prefix);
     const { history, states } = await buildHistory([...prefix, { clientId: "undo", operations: inProject(createUndoOperation("reload")) }]);
     expect(states[MODEL_A]).toEqual({ [MODEL_A]: main });
-    const redone = await applyUndoOperationToModels(createUndoOperation("undo"), history, async (modelId) => states[modelId] ?? {});
+    const redone = await applyUndoOperationsToModels([createUndoOperation("undo")], history, async (modelId) => states[modelId] ?? {});
     expect(redone?.[MODEL_A]).toEqual(reloaded[MODEL_A]);
   });
 
@@ -123,7 +174,7 @@ describe(applyUndoOperationToModels, () => {
       { clientId: "B", operations: inA(createUpdateEntityOperation("e1", { value: "b" })) },
     ]);
 
-    const result = await applyUndoOperationToModels(createUndoOperation("B"), history, async (modelId) => states[modelId] ?? {});
+    const result = await applyUndoOperationsToModels([createUndoOperation("B")], history, async (modelId) => states[modelId] ?? {});
     expect(result?.[MODEL_A]).toEqual({ e1: entity("e1", { value: "a" }) });
   });
 
@@ -133,7 +184,7 @@ describe(applyUndoOperationToModels, () => {
       { clientId: "B", operations: inB(createSetEntityOperation(entity("e3"))) },
     ]);
 
-    const result = await applyUndoOperationToModels(createUndoOperation("A"), history, async (modelId) => states[modelId] ?? {});
+    const result = await applyUndoOperationsToModels([createUndoOperation("A")], history, async (modelId) => states[modelId] ?? {});
     expect(result?.[MODEL_A]).toEqual({});
     expect(result?.[MODEL_B]).toEqual({ e3: entity("e3") });
   });
@@ -145,7 +196,7 @@ describe(applyUndoOperationToModels, () => {
     ]);
     expect(states[MODEL_A]).toEqual({});
 
-    const result = await applyUndoOperationToModels(createUndoOperation("U1"), history, async (modelId) => states[modelId] ?? {});
+    const result = await applyUndoOperationsToModels([createUndoOperation("U1")], history, async (modelId) => states[modelId] ?? {});
     expect(result?.[MODEL_A]).toEqual({ e1: entity("e1") });
   });
 
@@ -159,7 +210,7 @@ describe(applyUndoOperationToModels, () => {
       { clientId: "E", operations: inA(createSetEntityOperation(entity("e3"))) },
     ]);
 
-    const result = await applyUndoOperationToModels(createUndoOperation("C"), history, async (modelId) => states[modelId] ?? {});
+    const result = await applyUndoOperationsToModels([createUndoOperation("C")], history, async (modelId) => states[modelId] ?? {});
     expect(result?.[MODEL_A]).toEqual({ e1: entity("e1", { value: "a" }), e3: entity("e3") });
   });
 
@@ -173,7 +224,7 @@ describe(applyUndoOperationToModels, () => {
     ]);
     expect(states[MODEL_A]).toEqual({ e2: entity("e2") });
 
-    const result = await applyUndoOperationToModels(createUndoOperation("B"), history, async (modelId) => states[modelId] ?? {});
+    const result = await applyUndoOperationsToModels([createUndoOperation("B")], history, async (modelId) => states[modelId] ?? {});
     expect(result?.[MODEL_A]).toEqual({});
   });
 
@@ -184,7 +235,7 @@ describe(applyUndoOperationToModels, () => {
     ]);
     expect(states[MODEL_A]).toEqual({});
 
-    const result = await applyUndoOperationToModels(createUndoOperation("B"), history, async (modelId) => states[modelId] ?? {});
+    const result = await applyUndoOperationsToModels([createUndoOperation("B")], history, async (modelId) => states[modelId] ?? {});
     expect(result?.[MODEL_A]).toEqual({ e1: entity("e1", { value: "a" }) });
   });
 
@@ -198,7 +249,7 @@ describe(applyUndoOperationToModels, () => {
     ]);
     expect(states[PROJECT_MODEL_ID]?.[MODEL_B]).toBeDefined();
 
-    const result = await applyUndoOperationToModels(createUndoOperation("B"), history, async (modelId) => states[modelId] ?? {});
+    const result = await applyUndoOperationsToModels([createUndoOperation("B")], history, async (modelId) => states[modelId] ?? {});
     expect(result?.[PROJECT_MODEL_ID]?.[MODEL_B]).toBeUndefined();
     expect((result?.[PROJECT_MODEL_ID]?.[PROJECT] as PackageEntity).subModels).toEqual([MODEL_A]);
     expect(result?.[MODEL_B]).toEqual({});
@@ -213,7 +264,7 @@ describe(applyUndoOperationToModels, () => {
     expect(states[PROJECT_MODEL_ID]?.[MODEL_A]).toBeUndefined();
     expect(states[MODEL_A]).toEqual({});
 
-    const result = await applyUndoOperationToModels(createUndoOperation("C"), history, async (modelId) => states[modelId] ?? {});
+    const result = await applyUndoOperationsToModels([createUndoOperation("C")], history, async (modelId) => states[modelId] ?? {});
     expect((result?.[PROJECT_MODEL_ID]?.[MODEL_A] as ProjectModelEntity).modelType).toBe(LOCAL_SEMANTIC_MODEL);
     expect(result?.[MODEL_A]).toEqual({ e1: entity("e1", { value: "a" }) });
   });
@@ -226,7 +277,7 @@ describe(applyUndoOperationToModels, () => {
       { clientId: "D", operations: inProject(createRemoveModelOperation(MODEL_A)) },
     ]);
 
-    const result = await applyUndoOperationToModels(createUndoOperation("B"), history, async (modelId) => states[modelId] ?? {});
+    const result = await applyUndoOperationsToModels([createUndoOperation("B")], history, async (modelId) => states[modelId] ?? {});
     expect(result?.[PROJECT_MODEL_ID]?.[MODEL_A]).toBeUndefined();
     expect(result?.[MODEL_A]).toEqual({});
   });
@@ -234,7 +285,7 @@ describe(applyUndoOperationToModels, () => {
   test("returns null for an unknown transaction", async () => {
     const { history, states } = await buildHistory([{ clientId: "A", operations: inA(createSetEntityOperation(entity("e1"))) }]);
 
-    expect(await applyUndoOperationToModels(createUndoOperation("missing"), history, async (modelId) => states[modelId] ?? {})).toBeNull();
+    expect(await applyUndoOperationsToModels([createUndoOperation("missing")], history, async (modelId) => states[modelId] ?? {})).toBeNull();
   });
 
   test("returns null when a transaction to rewind through has no recorded events", async () => {
@@ -244,6 +295,6 @@ describe(applyUndoOperationToModels, () => {
     ]);
     history[1] = { ...history[1]!, downEvents: null };
 
-    expect(await applyUndoOperationToModels(createUndoOperation("A"), history, async (modelId) => states[modelId] ?? {})).toBeNull();
+    expect(await applyUndoOperationsToModels([createUndoOperation("A")], history, async (modelId) => states[modelId] ?? {})).toBeNull();
   });
 });

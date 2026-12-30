@@ -29,7 +29,7 @@ import { createStoredModelIdMapping, renewTransactionIds } from "./clone.ts";
 import { composeModelId, PROJECT_MODEL_ID, splitModelId } from "./model-id.ts";
 import {
   applyOperationsToModelEntities,
-  applyUndoOperationToModels,
+  applyUndoOperationsToModels,
   diffModelEntitiesToOperations,
   diffModelStates,
   entityChangesToEvents,
@@ -296,10 +296,18 @@ export class ModelRepository implements ModelRepositoryType {
       return createdModelProjects.get(iri) ?? (await this.resourceModel.getProjectIri(iri)) ?? projectId;
     };
 
+    // The entire batch is split before any of it reaches the database. Undo
+    // and version operations can already reference earlier entries in it.
+    const batchProjects = new Map<string, ModelIdentifier[]>();
+    const projectsOfTransaction = async (id: string) => {
+      const projects = batchProjects.get(id) ?? await this.transactionModel.getProjectsOfTransaction(id);
+      return projects.length > 0 ? projects : [projectId];
+    };
+
     for (const transaction of transactions) {
       const operationsByProject = new Map<ModelIdentifier, OperationInModel[]>();
       for (const operationInModel of transaction.operations) {
-        for (const targetProjectId of await this.resolveOperationProjects(projectId, operationInModel, projectOfModel, createdModelProjects)) {
+        for (const targetProjectId of await this.resolveOperationProjects(projectId, operationInModel, projectOfModel, createdModelProjects, projectsOfTransaction)) {
           const operations = operationsByProject.get(targetProjectId);
           if (operations === undefined) {
             operationsByProject.set(targetProjectId, [operationInModel]);
@@ -309,6 +317,7 @@ export class ModelRepository implements ModelRepositoryType {
         }
       }
 
+      batchProjects.set(transaction.id, [...operationsByProject.keys()]);
       for (const [targetProjectId, operations] of operationsByProject) {
         const targetTransactions = result.get(targetProjectId);
         const targetTransaction = { ...transaction, operations };
@@ -336,12 +345,13 @@ export class ModelRepository implements ModelRepositoryType {
     { modelId, operation }: OperationInModel,
     projectOfModel: (modelId: ModelIdentifier) => Promise<ModelIdentifier>,
     createdModelProjects: Map<string, ModelIdentifier>,
+    projectsOfTransaction: (id: string) => Promise<ModelIdentifier[]>,
   ): Promise<ModelIdentifier[]> {
     if (isUndoOperation(operation)) {
-      return await this.projectsOfTransaction(operation.cancelTransactionId, defaultProjectId);
+      return projectsOfTransaction(operation.cancelTransactionId);
     }
     if (isVersionOperation(operation)) {
-      return await this.projectsOfTransaction(operation.versionedTransactionId, defaultProjectId);
+      return projectsOfTransaction(operation.versionedTransactionId);
     }
     if (modelId !== PROJECT_MODEL_ID) {
       return [await projectOfModel(modelId)];
@@ -362,15 +372,6 @@ export class ModelRepository implements ModelRepositoryType {
       return [await projectOfModel(isUpdateEntityOperation(operation) ? operation.entityId : operation.entity.id)];
     }
     return [defaultProjectId];
-  }
-
-  /**
-   * Projects that recorded the transaction with the given client id, falling
-   * back to the given project when it is not recorded anywhere.
-   */
-  private async projectsOfTransaction(clientTransactionId: string, defaultProjectId: ModelIdentifier): Promise<ModelIdentifier[]> {
-    const projectIris = await this.transactionModel.getProjectsOfTransaction(clientTransactionId);
-    return projectIris.length > 0 ? projectIris : [defaultProjectId];
   }
 
   /**
@@ -550,50 +551,49 @@ export class ModelRepository implements ModelRepositoryType {
 
     // An undo cancels a whole transaction across all models it touched, so it
     // is interpreted against the recorded history of the whole project, see
-    // applyUndoOperationToModels. The resulting states replace the states of
+    // applyUndoOperationsToModels. The resulting states replace the states of
     // all models involved, including the project structure.
     const applyUndoOperations = async (undoOperations: UndoOperation[], processedTransactions: TransactionWithEvents[]): Promise<ModelEventsContribution[]> => {
       const contributions: ModelEventsContribution[] = [];
 
-      for (const undoOperation of undoOperations) {
-        const previousStates: Record<ModelIdentifier, EntityRecord> = {};
-        const nextStates = await applyUndoOperationToModels(undoOperation, await getHistory(processedTransactions), async (modelId) => {
-          const entities = modelId === PROJECT_MODEL_ID ? await getProjectEntities() : ((await loadModel(modelId, false))?.entities ?? {});
-          previousStates[modelId] = entities;
-          return entities;
-        });
+      const previousStates: Record<ModelIdentifier, EntityRecord> = {};
+      const nextStates = await applyUndoOperationsToModels(undoOperations, await getHistory(processedTransactions), async (modelId) => {
+        const entities = modelId === PROJECT_MODEL_ID ? await getProjectEntities() : ((await loadModel(modelId, false))?.entities ?? {});
+        previousStates[modelId] = entities;
+        return entities;
+      });
 
-        if (nextStates === null) {
-          console.warn(`Cannot interpret undo of transaction "${undoOperation.cancelTransactionId}" in project "${projectId}". The operation is only recorded.`);
+      if (nextStates === null) {
+        const targets = undoOperations.map(operation => operation.cancelTransactionId);
+        console.warn(`Cannot interpret undo in project "${projectId}". The operations are only recorded.`, targets);
+        return [];
+      }
+
+      const nextProjectEntities = nextStates[PROJECT_MODEL_ID]!;
+      // The project structure is rewound like any other model, so the
+      // resources it describes have to be brought in line with it.
+      await this.applyProjectStructure(projectId, previousStates[PROJECT_MODEL_ID] ?? {}, nextProjectEntities);
+      projectEntities = nextProjectEntities;
+      contributions.push({ modelId: PROJECT_MODEL_ID, previousEntities: previousStates[PROJECT_MODEL_ID] ?? {}, nextEntities: nextProjectEntities, isBlob: false });
+
+      for (const [modelId, entities] of Object.entries(nextStates)) {
+        if (modelId === PROJECT_MODEL_ID) {
+          continue;
+        }
+        // The resource behind the model may have just been created or
+        // deleted by the reconciliation above, so whether the model still
+        // exists is decided by the resource, not by what was loaded before.
+        if ((await this.resourceModel.getResource(splitModelId(modelId).iri)) === null) {
+          // The model does not exist anymore, its content is not written.
+          delete models[modelId];
+          contributions.push({ modelId, previousEntities: previousStates[modelId] ?? {}, nextEntities: entities, isBlob: false });
           continue;
         }
 
-        const nextProjectEntities = nextStates[PROJECT_MODEL_ID]!;
-        // The project structure is rewound like any other model, so the
-        // resources it describes have to be brought in line with it.
-        await this.applyProjectStructure(projectId, previousStates[PROJECT_MODEL_ID] ?? {}, nextProjectEntities);
-        projectEntities = nextProjectEntities;
-        contributions.push({ modelId: PROJECT_MODEL_ID, previousEntities: previousStates[PROJECT_MODEL_ID] ?? {}, nextEntities: nextProjectEntities, isBlob: false });
-
-        for (const [modelId, entities] of Object.entries(nextStates)) {
-          if (modelId === PROJECT_MODEL_ID) {
-            continue;
-          }
-          // The resource behind the model may have just been created or
-          // deleted by the reconciliation above, so whether the model still
-          // exists is decided by the resource, not by what was loaded before.
-          if ((await this.resourceModel.getResource(splitModelId(modelId).iri)) === null) {
-            // The model does not exist anymore, its content is not written.
-            delete models[modelId];
-            contributions.push({ modelId, previousEntities: previousStates[modelId] ?? {}, nextEntities: entities, isBlob: false });
-            continue;
-          }
-
-          // Models the undo restored load (and are written back) like any other.
-          const model = (await loadModel(modelId, false))!;
-          model.entities = entities;
-          contributions.push({ modelId, previousEntities: previousStates[modelId] ?? {}, nextEntities: entities, isBlob: isBlobModelType(model.modelType) });
-        }
+        // Models the undo restored load (and are written back) like any other.
+        const model = (await loadModel(modelId, false))!;
+        model.entities = entities;
+        contributions.push({ modelId, previousEntities: previousStates[modelId] ?? {}, nextEntities: entities, isBlob: isBlobModelType(model.modelType) });
       }
 
       return contributions;
@@ -762,8 +762,8 @@ export class ModelRepository implements ModelRepositoryType {
    * after them as event contributions; null means the model's events are not
    * recorded. Usually the contributions concern only the targeted model
    * itself, but project model operations contribute the content of the models
-   * they remove. It is invoked for the project model up to twice per
-   * transaction, see {@link groupTransactionOperations}.
+   * they remove. The project model can have separate groups for creation,
+   * metadata updates and removal, see {@link groupTransactionOperations}.
    *
    * The `applyUndo` callback interprets the undo operations of a transaction,
    * which concern all models at once and are therefore applied before the rest

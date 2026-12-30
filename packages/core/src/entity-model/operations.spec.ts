@@ -25,3 +25,20 @@ test("diffing two states produces operations that transform one into the other",
   applyOperationsToEntityModel(previous, operations);
   expect(previous).toEqual(next);
 });
+
+test("removed properties stay removed when operations are saved and replayed", () => {
+  const before = { id: "a", type: [], value: 1, label: "old", description: "obsolete" };
+  const after = { id: "a", type: [], value: 2, label: undefined };
+  const previous = { a: before };
+  const operations = changesToEntityOperations(diffEntities(previous, { a: after }));
+
+  applyOperationsToEntityModel(previous, JSON.parse(JSON.stringify(operations)));
+  expect(previous).toStrictEqual({ a: { id: "a", type: [], value: 2 } });
+});
+
+test("ordinary updates including null remain partial operations", () => {
+  const before = { id: "a", type: [], value: 1, label: "old" };
+  const after = { ...before, label: null };
+  const operations = changesToEntityOperations(diffEntities({ a: before }, { a: after }));
+  expect(operations).toMatchObject([{ entityId: "a", update: { label: null } }]);
+});

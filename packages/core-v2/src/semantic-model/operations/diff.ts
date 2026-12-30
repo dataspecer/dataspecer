@@ -1,6 +1,6 @@
-import { createPatch, type Entity, type EntityChange } from "@dataspecer/core/entity-model";
+import { createArrayPatches, createPatch, requiresEntityReplacement, type EntityChange } from "@dataspecer/core/entity-model";
 import type { Operation } from "@dataspecer/core/operation";
-import type { SemanticModelClass, SemanticModelGeneralization, SemanticModelRelationship, SemanticModelRelationshipEnd } from "../concepts/index.ts";
+import type { SemanticModelClass, SemanticModelGeneralization, SemanticModelRelationship } from "../concepts/index.ts";
 import { isSemanticModelClass, isSemanticModelGeneralization, isSemanticModelRelationship } from "../concepts/index.ts";
 import { createClass, createGeneralization, createRelationship, deleteEntity, modifyClass, modifyGeneralization, modifyRelation, modifyRelationEnd } from "./operations.ts";
 
@@ -14,8 +14,8 @@ export interface SemanticModelOperationsResult {
  * not relevant to the semantic model (classes, relationships, generalizations).
  * Remaining changes are returned so another layer can handle them.
  *
- * ! When change removes a property of an entity, this will not be reflected in
- *   the operations.
+ * Removing properties requires a generic operation that replaces the entity
+ * or its array of relationship ends. These changes stay in remainingChanges.
  *
  * Operations are ordered to avoid acting on non-existing entities: create
  * classes → create relationships/generalizations → modify all → delete
@@ -49,6 +49,11 @@ export function changesToSemanticModelOperations(changes: EntityChange[]): Seman
       change = { previous: null, next: change.next };
     }
 
+    if (requiresEntityReplacement(change)) {
+      remainingChanges.push(change);
+      continue;
+    }
+
     const entity = change.next ?? change.previous;
 
     if (isSemanticModelClass(entity)) {
@@ -73,33 +78,18 @@ export function changesToSemanticModelOperations(changes: EntityChange[]): Seman
       } else {
         const previousRelationship = change.previous as SemanticModelRelationship;
         const nextRelationship = change.next as SemanticModelRelationship;
-        const patch = createPatch(previousRelationship, nextRelationship, true) as Partial<SemanticModelRelationship>;
-        const { type: _, id: __, ends, ...rest } = patch;
+        const { type: _, id: __, ends, ...rest } = createPatch(previousRelationship, nextRelationship, true);
+        const endPatches = ends === undefined ? [] : createArrayPatches(previousRelationship.ends, ends);
+        if (endPatches === null) {
+          remainingChanges.push(change);
+          continue;
+        }
 
         if (Object.keys(rest).length > 0) {
           modifyOps.push(modifyRelation(nextRelationship.id, rest));
         }
-
-        if (ends !== undefined) {
-          const sameEndCount = previousRelationship.ends.length === nextRelationship.ends.length;
-
-          if (sameEndCount) {
-            for (let endIndex = 0; endIndex < nextRelationship.ends.length; endIndex++) {
-              const previousEnd = previousRelationship.ends[endIndex];
-              const nextEnd = nextRelationship.ends[endIndex];
-
-              if (previousEnd === undefined || nextEnd === undefined) {
-                continue;
-              }
-
-              const endPatch = createPatch(previousEnd as unknown as Entity, nextEnd as unknown as Entity, true) as Partial<SemanticModelRelationshipEnd>;
-              if (Object.keys(endPatch).length > 0) {
-                modifyOps.push(modifyRelationEnd(nextRelationship.id, endIndex, endPatch));
-              }
-            }
-          } else {
-            modifyOps.push(modifyRelation(nextRelationship.id, { ends: nextRelationship.ends }));
-          }
+        for (const { index, patch } of endPatches) {
+          modifyOps.push(modifyRelationEnd(nextRelationship.id, index, patch));
         }
       }
     } else if (isSemanticModelGeneralization(entity)) {

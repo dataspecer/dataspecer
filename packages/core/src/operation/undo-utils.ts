@@ -5,17 +5,21 @@ import { isUndoOperation } from "./undo-operation.ts";
  * Resolves which transactions are effectively cancelled by the undo operations.
  * Transactions must be ordered from oldest to newest. You can provide a
  * sub-interval, but it must be only in a form of "younger than" meaning the
- * newest transactions must be present.
+ * newest transactions must be present. Pass cancellations from the transaction
+ * currently being applied in `pending` before it is added to the history.
  */
-export function resolveCancelledTransactions(transactions: readonly Transaction[]): Set<OperationIdentifier> {
-  const cancelled = new Set<OperationIdentifier>();
+export function resolveCancelledTransactions(transactions: readonly Transaction[], pending: Iterable<OperationIdentifier> = []): Set<OperationIdentifier> {
+  const cancelled = new Set(pending);
+  const visited = new Set<OperationIdentifier>();
   for (let i = transactions.length - 1; i >= 0; i--) {
     const transaction = transactions[i];
+    visited.add(transaction.id);
     if (cancelled.has(transaction.id)) {
       continue;
     }
     for (const { operation } of transaction.operations) {
-      if (isUndoOperation(operation)) {
+      // An unresolved undo stays ineffective even if its target arrives later.
+      if (isUndoOperation(operation) && !visited.has(operation.cancelTransactionId)) {
         cancelled.add(operation.cancelTransactionId);
       }
     }

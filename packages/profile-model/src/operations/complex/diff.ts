@@ -1,6 +1,6 @@
 import { createGeneralization, deleteEntity, modifyGeneralization } from "@dataspecer/core-v2/semantic-model/operations";
 import { createDefaultSemanticModelProfileOperationFactory } from "@dataspecer/core-v2/semantic-model/profile/operations";
-import { createPatch, type EntityChange } from "@dataspecer/core/entity-model";
+import { createArrayPatches, createPatch, requiresEntityReplacement, type EntityChange } from "@dataspecer/core/entity-model";
 import type { Operation } from "@dataspecer/core/operation";
 import { isProfileClass, isProfileGeneralization, isProfileRelationship, type ProfileClass, type ProfileGeneralization, type ProfileRelationship } from "../../index.ts";
 
@@ -31,6 +31,11 @@ export function changesToProfileModelOperations(changes: EntityChange[]): Profil
   const deleteClassOps: Operation[] = [];
 
   for (const change of changes) {
+    if (requiresEntityReplacement(change)) {
+      remainingChanges.push(change);
+      continue;
+    }
+
     const entity = change.next ?? change.previous;
 
     if (isProfileClass(entity)) {
@@ -55,20 +60,18 @@ export function changesToProfileModelOperations(changes: EntityChange[]): Profil
       } else {
         const previous = change.previous as ProfileRelationship;
         const next = change.next as ProfileRelationship;
+        const { type: _, id: __, ends, ...rest } = createPatch(previous, next, true);
+        const endPatches = ends === undefined ? [] : createArrayPatches(previous.ends, ends);
+        if (endPatches === null) {
+          remainingChanges.push(change);
+          continue;
+        }
 
-        const patch = createPatch(previous, next, true);
-        const { type: _, id: __, ends: ___, ...rest } = patch as Partial<ProfileRelationship>;
         if (Object.keys(rest).length > 0) {
           modifyOps.push(factory.modifyRelationshipProfile(change.next.id, rest));
         }
-        // We suppose that each relationship has two ends
-        for (const index of [0, 1]) {
-          const nextEnd = next.ends[index];
-          const prevEnd = previous.ends[index];
-          const patch = createPatch(prevEnd, nextEnd, true);
-          if (Object.keys(patch).length > 0) {
-            modifyOps.push(factory.modifyRelationshipEndProfile(change.next.id, index, patch));
-          }
+        for (const { index, patch } of endPatches) {
+          modifyOps.push(factory.modifyRelationshipEndProfile(change.next.id, index, patch));
         }
       }
     } else if (isProfileGeneralization(entity)) {

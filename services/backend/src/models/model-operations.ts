@@ -1,12 +1,11 @@
 import { changesToEntityOperations, diffEntities, type Entity, type EntityChange, type EntityRecord } from "@dataspecer/core/entity-model";
 import type { ModelIdentifier } from "@dataspecer/core/model";
 import {
-  createRemoveEntityOperation,
-  createSetEntityOperation,
   isRemoveEntityOperation,
   isSetEntityOperation,
   isUndoOperation,
   isUpdateEntityOperation,
+  isVersionOperation,
   resolveCancelledTransactions,
   type Operation,
   type OperationInModel,
@@ -202,7 +201,7 @@ export function applyOperationsToModelEntities(modelId: string, modelType: strin
  *
  * Undo operations are returned separately, as they cancel a whole transaction
  * and are therefore interpreted against the history rather than against a
- * single model, see {@link applyUndoOperationToModels}.
+ * single model, see {@link applyUndoOperationsToModels}.
  */
 export function groupTransactionOperations(operations: OperationInModel[]): { undoOperations: UndoOperation[]; groups: [ModelIdentifier, Operation[]][] } {
   const undoOperations: UndoOperation[] = [];
@@ -211,6 +210,10 @@ export function groupTransactionOperations(operations: OperationInModel[]): { un
   const operationsByModel = new Map<ModelIdentifier, Operation[]>();
 
   for (const { modelId, operation } of operations) {
+    if (isVersionOperation(operation)) {
+      // The marker is recorded in history without loading or rewriting a model.
+      continue;
+    }
     if (isUndoOperation(operation)) {
       undoOperations.push(operation);
       continue;
@@ -237,7 +240,7 @@ export function groupTransactionOperations(operations: OperationInModel[]): { un
 
 /**
  * One transaction of the history, as needed to interpret an undo operation.
- * See {@link applyUndoOperationToModels}.
+ * See {@link applyUndoOperationsToModels}.
  */
 export interface UndoHistoryTransaction {
   /** Client-generated transaction id. */
@@ -252,20 +255,16 @@ export interface UndoHistoryTransaction {
 }
 
 /**
- * Interprets an undo operation, cancelling the referenced transaction as a
- * whole - across every model it touched, including the project model - as if
- * its operations never happened.
+ * Resolves all undo operations of a transaction together. Each cancellation
+ * affects every model the target transaction touched, including the project
+ * model. Replaying separately would let one undo reapply another's target.
  *
- * The final state is computed from the project history (oldest first, up to
- * and including the transaction the current state reflects): the state is
- * rewound to before the earliest transaction ever targeted by an undo, by
- * patching the recorded down events in reverse order, and the operations of
- * the transactions from that point on are replayed, skipping transactions that
- * are effectively cancelled (see {@link resolveCancelledTransactions}) and undo
- * operations themselves, whose effect the replay already accounts for. The
- * type a model's operations are interpreted with follows from the project
- * model state of the replay itself, so models the undo restores are replayed
- * the same way as models that existed all along.
+ * Supply history oldest first, up to the transaction reflected in the current
+ * state. Applying down events in reverse order restores the state before the
+ * earliest affected transaction. Replay then skips cancelled transactions
+ * and undo operations, whose effect {@link resolveCancelledTransactions}
+ * already accounts for. The project structure at each step of the replay
+ * determines the type of each model, including newly restored models.
  *
  * `loadModelEntities` provides the current state of a model, an empty record
  * for models that do not exist (anymore). It is called for every model the
@@ -273,54 +272,45 @@ export interface UndoHistoryTransaction {
  *
  * Returns the new state of all those models. The project model state is the
  * new structure of the project, which the caller is expected to reconcile with
- * the actual resources. Returns null when the undo cannot be interpreted - the
- * referenced transaction is not in the history, or a transaction that would
- * have to be rewound has no recorded events. The caller should then only
- * record the operation, per the {@link Operation} contract.
+ * the actual resources. Targets outside the history that can be rewound are
+ * ignored. Returns null if none of the targets can be reached.
  */
-export async function applyUndoOperationToModels(
-  undoOperation: UndoOperation,
+export async function applyUndoOperationsToModels(
+  undoOperations: readonly UndoOperation[],
   history: UndoHistoryTransaction[],
   loadModelEntities: (modelId: ModelIdentifier) => Promise<EntityRecord>,
 ): Promise<Record<ModelIdentifier, EntityRecord> | null> {
-  // Find the earliest transaction targeted by any undo operation: everything
-  // before it is unaffected by any cancellation, so it is a safe point to
-  // rewind to and replay from. Undo targets that are not part of the history
-  // never had an effect and are skipped.
+  // Missing events prevent rewinding past that transaction. Later edits
+  // still have their full history, even after an unsuccessful undo.
+  const start = history.findLastIndex(transaction => transaction.downEvents === null && transaction.operations.length > 0) + 1;
   const indexByClientId = new Map<string, number>();
-  history.forEach((transaction, index) => indexByClientId.set(transaction.clientId, index));
+  for (let index = start; index < history.length; index++) {
+    indexByClientId.set(history[index]!.clientId, index);
+  }
 
-  let earliestIndex = indexByClientId.get(undoOperation.cancelTransactionId);
-  if (earliestIndex === undefined) {
+  const targets = undoOperations.map(operation => operation.cancelTransactionId);
+  let earliestIndex = history.length;
+  for (const id of targets) {
+    earliestIndex = Math.min(earliestIndex, indexByClientId.get(id) ?? history.length);
+  }
+  if (earliestIndex === history.length) {
     return null;
   }
 
-  for (const transaction of history) {
-    for (const { operation } of transaction.operations) {
+  // Rewinding an undo also rewinds its effect. Include its target in the
+  // replay, following chains of undo and redo as the interval expands.
+  for (let index = history.length - 1; index >= earliestIndex; index--) {
+    for (const { operation } of history[index]!.operations) {
       if (isUndoOperation(operation)) {
-        const index = indexByClientId.get(operation.cancelTransactionId);
-        if (index !== undefined && index < earliestIndex) {
-          earliestIndex = index;
-        }
+        earliestIndex = Math.min(earliestIndex, indexByClientId.get(operation.cancelTransactionId) ?? history.length);
       }
     }
   }
 
-  // Transactions that changed something but have no recorded events cannot be
-  // rewound through.
-  for (let index = earliestIndex; index < history.length; index++) {
-    if (history[index]!.downEvents === null && history[index]!.operations.length > 0) {
-      return null;
-    }
-  }
-
-  // Cancellation is resolved on the history extended by the undo operation
-  // being applied, participating as the last, not yet recorded transaction; as
-  // client-generated ids are always uuids, "current" cannot collide with them.
-  const cancelled = resolveCancelledTransactions([
-    ...history.map((transaction): Transaction => ({ id: transaction.clientId, operations: transaction.operations })),
-    { id: "current", operations: [{ modelId: PROJECT_MODEL_ID, operation: undoOperation }] },
-  ]);
+  const cancelled = resolveCancelledTransactions(
+    history.slice(earliestIndex).map((transaction): Transaction => ({ id: transaction.clientId, operations: transaction.operations })),
+    targets,
+  );
 
   // Models the rewind and the replay touch. The project model is always
   // included, as it resolves the type of all the others.

@@ -1,4 +1,4 @@
-import type { EntityChange } from "@dataspecer/core/entity-model";
+import { requiresEntityReplacement, type EntityChange } from "@dataspecer/core/entity-model";
 import type { Operation } from "@dataspecer/core/operation";
 import type { HexColor } from "./concepts/color.ts";
 import { isVisualDiagramNode, type VisualDiagramNode } from "./concepts/visual-diagram-node.ts";
@@ -30,9 +30,8 @@ function isModelEntity(entity: VisualEntity): entity is ModelEntity {
 
 /**
  * Converts entity changes into visual model operations, using the most
- * specific operation available for each visual entity kind. Remaining
- * changes (there should be none for a well-formed visual model) are
- * returned so another layer can handle them.
+ * specific operation available for each visual entity kind. Updates that
+ * remove properties need a generic replacement and stay in remainingChanges.
  *
  * Operations are ordered to avoid acting on non-existing entities: create
  * nodes → create relationships/groups → set model color/label/view →
@@ -51,6 +50,11 @@ export function changesToVisualModelOperations(changes: EntityChange[]): VisualM
   const deleteSetOps: Operation[] = [];
 
   for (const change of changes) {
+    if (requiresEntityReplacement(change)) {
+      remainingChanges.push(change);
+      continue;
+    }
+
     const entity = (change.next ?? change.previous) as VisualEntity;
 
     if (isVisualNode(entity)) {

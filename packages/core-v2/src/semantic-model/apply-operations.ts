@@ -307,7 +307,7 @@ function handleModifyRelationOperation(getEntity: EntityGetter, change: ChangeCo
     ],
     name: operation.entity.name ?? oldRelationship.name,
     description: operation.entity.description ?? oldRelationship.description,
-    iri: operation.entity.iri ?? oldRelationship.iri,
+    iri: operation.entity.iri === undefined ? oldRelationship.iri : operation.entity.iri,
   } as SemanticModelRelationship;
 
   change({ [operation.entityId]: updatedRelationship }, []);
