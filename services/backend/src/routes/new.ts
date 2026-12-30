@@ -1,9 +1,7 @@
-import { isRdfsSnapshot } from "@dataspecer/rdfs/semantic-model";
-import type { Entity } from "@dataspecer/core/entity-model";
 import { LOCAL_PACKAGE, LOCAL_SEMANTIC_MODEL, VISUAL_MODEL, V1 } from "@dataspecer/core-v2/model/known-models";
 import type { CoreResource } from "@dataspecer/core/core/core-resource";
 import { DataPsmSchema } from "@dataspecer/core/data-psm/model/data-psm-schema";
-import type { EntityRecord } from "@dataspecer/core/entity-model";
+import type { Entity, EntityRecord } from "@dataspecer/core/entity-model";
 import { createUpdateEntityOperation, type OperationInModel } from "@dataspecer/core/operation";
 import { createWritableInMemoryProfileModel, isSemanticModelClassProfile, isSemanticModelRelationshipProfile, SemanticProfileModelOperations } from "@dataspecer/profile-model";
 import { createCreateModelOperation, createCreateProjectOperation, createRemoveModelOperation, type ProjectModelEntity } from "@dataspecer/core/project-model";
@@ -19,7 +17,7 @@ import { diffModelEntitiesToOperations } from "../models/model-operations.ts";
 import { deserializeModelEntities } from "../models/model-types.ts";
 import { asyncHandler } from "../utils/async-handler.ts";
 import { importFromUrl } from "./import.ts";
-import { getSemanticModelMainEntity, isMainSemanticModelEntity, isSemanticModelClass, isSemanticModelRelationship, type SemanticModelClass } from "@dataspecer/core-v2/semantic-model/concepts";
+import { getSemanticModelMainEntity, isMainSemanticModelEntity, isSemanticModelClass, isSemanticModelGeneralization, isSemanticModelRelationship, type SemanticModelClass } from "@dataspecer/core-v2/semantic-model/concepts";
 import { SEMANTIC_MODEL_APPLICATION_PROFILE_SUBTYPE } from "@dataspecer/core-v2/semantic-model/profile/concepts";
 import { createOfnVocabularyModelOperations, loadOfnVocabularyModels } from "../utils/ofn-vocabularies.ts";
 
@@ -127,7 +125,7 @@ export const newApplicationProfile = asyncHandler(async (request: Request, respo
     }
 
     // Now we want the auto profiling functionality
-    let profiledEntities: Record<string, Entity> = {};
+    let profiledEntities: EntityRecord = {};
     if (body.autoProfile) {
       // We need to inspect all sub-packages and read semantic models from them
       const entitiesToProfile: Entity[] = Object.values(ofnModels)
@@ -146,7 +144,7 @@ export const newApplicationProfile = asyncHandler(async (request: Request, respo
                 // user created or it is something imported. For now, we check
                 // whether the model has any source.
                 const target = subModelJson.source ? otherEntities : thisSpecificationEntities;
-                target.push(...Object.values(subModelJson.entities as Record<string, Entity>));
+                target.push(...Object.values(subModelJson.entities as EntityRecord));
               }
             }
           }
@@ -155,11 +153,11 @@ export const newApplicationProfile = asyncHandler(async (request: Request, respo
           thisSpecificationEntities.push(...importedPackage.entities!);
         }
 
-        // Since there might be specifications that mix vocabulary and profiles,
-        // we need to filter out all vocabulary entities as they are already
-        // profiled.
-        if (thisSpecificationEntities.some((e) => isSemanticModelClassProfile(e) || isSemanticModelRelationshipProfile(e))) {
-          entitiesToProfile.push(...thisSpecificationEntities.filter((e) => isSemanticModelClassProfile(e) || isSemanticModelRelationshipProfile(e)));
+        // In mixed specifications, profile the profiles. Generalizations are
+        // copied only when both endpoints get a profile in this run.
+        const profiles = thisSpecificationEntities.filter((e) => isSemanticModelClassProfile(e) || isSemanticModelRelationshipProfile(e));
+        if (profiles.length > 0) {
+          entitiesToProfile.push(...profiles, ...thisSpecificationEntities.filter(isSemanticModelGeneralization));
         } else {
           entitiesToProfile.push(...thisSpecificationEntities);
         }
@@ -188,6 +186,8 @@ export const newApplicationProfile = asyncHandler(async (request: Request, respo
         }
       }
 
+      entitiesToProfile.push(...otherEntities.filter(isSemanticModelGeneralization));
+
       const profileModel = createWritableInMemoryProfileModel({
         identifier: semanticModelIri,
         baseIri: body.baseIri,
@@ -198,7 +198,7 @@ export const newApplicationProfile = asyncHandler(async (request: Request, respo
           targetModel: profileModel,
         },
         {
-          entities: [...new Map(entitiesToProfile.filter((entity) => !isMainSemanticModelEntity(entity)).map((entity) => [entity.id, entity])).values()],
+          entities: entitiesToProfile.filter((entity) => !isMainSemanticModelEntity(entity)),
         },
       );
 

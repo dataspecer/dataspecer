@@ -3,9 +3,8 @@ import {
   ModelDsIdentifier,
 } from "../../../dataspecer/entity-model";
 import { SemanticProfileModelOperations } from "@dataspecer/profile-model";
-import { Entity } from "@dataspecer/core-v2";
 
-import { findProfileModel } from "../operation-utilities";
+import { findProfileModel, findSemanticModel } from "../operation-utilities";
 import {
   CmeExecutionContext,
   CmeOperation,
@@ -18,6 +17,11 @@ import { isInMemoryProfileModel } from "../../../dataspecer/profile-model";
 export interface ProfileEntitiesArguments extends CmeOperationArguments {
 
   type: typeof ProfileEntitiesType;
+
+  /**
+   * Restrict lookup to the selected model when profiling a whole model.
+   */
+  sourceModel?: ModelDsIdentifier;
 
   /**
    * Entities to profile.
@@ -61,19 +65,12 @@ async function createProfilesExecutor(
   args: ProfileEntitiesArguments,
 ): Promise<ProfileEntitiesResult> {
 
-  // Collect entities to profile.
-  const entities: Entity[] = [];
-  Object.values(context.semanticModels).forEach(model => {
-    args.entities
-      .map(item => model.getEntities()[item])
-      .filter(item => item !== undefined)
-      .forEach(entity => entities.push(entity));
-  });
-  Object.values(context.profileModels).forEach(model => {
-    args.entities
-      .map(item => model.getEntities()[item])
-      .filter(item => item !== undefined)
-      .forEach(entity => entities.push(entity));
+  const models = args.sourceModel === undefined
+    ? Object.values({ ...context.semanticModels, ...context.profileModels })
+    : [findSemanticModel(context, args.sourceModel)];
+  const entities = models.flatMap(model => {
+    const source = model.getEntities();
+    return args.entities.map(id => source[id]).filter(entity => entity !== undefined);
   });
 
   // Obtain model to save profiles into.

@@ -33,13 +33,16 @@ export function openProfileModelDialogAction(
     }
     const outcome = await executor.execute(cmeOperations.profileEntities.create(
       executor.createContext, {
-      entities: Object.keys(semanticModel.getEntities()),
-      profileModel: state.targetModel.identifier,
-    }));
+        sourceModel: state.sourceModel.identifier,
+        entities: Object.keys(semanticModel.getEntities()),
+        profileModel: state.targetModel.identifier,
+      }));
     if (reportFailure(notifications, outcome, "Can not create profiles.")) {
       return;
     }
-    notifications.success("Profiles has been created.");
+    if (outcome.classProfiles.length || outcome.relationshipProfiles.length || outcome.generalizationProfiles.length) {
+      notifications.success("Profiles have been created.");
+    }
   };
 
   dialogs.openDialog(createProfileModelDialog(initialState, onConfirm));

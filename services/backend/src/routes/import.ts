@@ -28,7 +28,7 @@ import { dsvMetadataWellKnown, rdfToDSVMetadata } from "@dataspecer/data-specifi
 import { turtleStringToStructureModel } from "@dataspecer/data-specification-vocabulary/structure-model";
 import { canonicalizeIds } from "@dataspecer/structure-model";
 import express from "express";
-import * as jsonld from "jsonld";
+import jsonld from "jsonld";
 import N3 from "n3";
 import { parse } from "node-html-parser";
 import { v4 as uuidv4 } from "uuid";

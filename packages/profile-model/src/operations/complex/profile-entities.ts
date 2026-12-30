@@ -9,41 +9,27 @@ import {
 } from "@dataspecer/semantic-model";
 import {
   isProfileClass,
-  isProfileGeneralization,
   isProfileRelationship,
   type ProfileClass,
-  type ProfileGeneralization,
   type ProfileRelationship,
   type ProfileRelationshipEnd,
+  type WritableProfileModel,
 } from "../../index.ts";
 import {
   createDefaultSemanticModelProfileOperationFactory,
   type CreateSemanticModelClassProfile,
   type CreateSemanticModelRelationshipProfile,
 } from "@dataspecer/core-v2/semantic-model/profile/operations";
-import { Entity, EntityIdentifier } from "@dataspecer/entity-model";
+import type { Entity, EntityIdentifier, EntityRecord } from "@dataspecer/core/entity-model";
 import {
-  type CreatedEntityOperationResult,
   createGeneralization,
   type CreateGeneralizationOperation,
-  type OperationResult,
 } from "@dataspecer/core-v2/semantic-model/operations";
 import type { Operation } from "@dataspecer/core/operation";
+import { hasPath } from "@dataspecer/validation";
 
-interface OperationContext {
-
-  targetModel: {
-
-    /**
-     * Execute given operation and return the results.
-     * @param operations
-     */
-    executeOperations(operations: Operation[]):
-      (OperationResult | CreatedEntityOperationResult)[];
-
-  }
-
-}
+type ProfileTarget = Pick<WritableProfileModel, "getEntities" | "executeOperations">;
+type ProfilesBySource = Record<EntityIdentifier, EntityIdentifier[]>;
 
 export type EntityToProfileMapping = Record<EntityIdentifier, EntityIdentifier>;
 
@@ -63,103 +49,127 @@ interface ProfileEntitiesResult {
  * Converts absolute or relative IRI to relative IRI by preserving only the last
  * segment of the IRI.
  */
-function iriToLastSegment(iri: string | null): string | null {
-  if (iri === null) {
-    return null;
-  }
-
-  const segments = iri.split(/[\/#]/);
-  return segments[segments.length - 1];
+function iriToLastSegment(iri: string | null | undefined): string | null {
+  return iri?.split(/[/#]/).at(-1) ?? null;
 }
 
 const factory = createDefaultSemanticModelProfileOperationFactory();
 
 export const OwlThingIdentifier = "https://www.w3.org/2002/07/owl#Thing";
 
+/**
+ * Reuse the target's most general class profiles for missing relationships.
+ * Only profiles created in this run participate in new generalizations and
+ * appear in the result.
+ */
 export async function profileEntities(
-  context: OperationContext,
+  { targetModel }: { targetModel: ProfileTarget },
   args: { entities: Entity[] },
 ): Promise<ProfileEntitiesResult> {
-  const mappings: EntityToProfileMapping = {};
-  // Split entities by type we can profile.
-  const {
-    semanticClasses,
-    semanticRelationships,
-    semanticGeneralizations,
-    profileClasses,
-    profileRelationships,
-    profileGeneralizations,
-  } = splitEntitiesToProfile(args.entities);
-  // First we prepare classes. We need them so we can reference
-  // them from the relationships.
+  const { classProfiles, profiledRelationships } = indexExistingProfiles(targetModel.getEntities());
+  const created: ProfilesBySource = Object.create(null);
+  const sources = [...new Map(args.entities.map(entity => [entity.id, entity])).values()];
+  const missingClasses = sources.filter(entity =>
+    (isSemanticClass(entity) || isProfileClass(entity)) && !classProfiles[entity.id]);
   const classOperations = [
-    ...prepareProfileSemanticClassOperations(semanticClasses),
-    ...prepareProfileSemanticProfileClassOperations(profileClasses),
+    ...prepareProfileSemanticClassOperations(missingClasses.filter(isSemanticClass)),
+    ...prepareProfileSemanticProfileClassOperations(missingClasses.filter(isProfileClass)),
   ];
-  const classes = await createSemanticClassProfiles(
-    context, classOperations, mappings);
-  // Next relationships.
-  // We do not have a way to identify the relationships so in order to connect
-  // the original and the profile, we use the ordering.
-  // We collect identifiers as we prepare the operations and
-  // then as we execute the operations we build the mapping.
+  const classes = executeCreations(targetModel, classOperations,
+    classOperations.map(operation => operation.entity.profiling![0]), created);
+  Object.assign(classProfiles, created);
+
+  const relationshipOperations: CreateSemanticModelRelationshipProfile[] = [];
   const relationshipSources: EntityIdentifier[] = [];
-  const relationshipOperations = [
-    ...prepareProfileSemanticRelationshipOperations(
-      semanticRelationships, mappings, relationshipSources),
-    ...prepareProfileSemanticProfileRelationshipOperations(
-      profileRelationships, mappings, relationshipSources),
-  ];
-  const relationships = await createSemanticRelationshipProfiles(
-    context, relationshipOperations, mappings, relationshipSources);
-  // As the last step, we profile generalizations.
+  for (const source of sources) {
+    if (!isSemanticRelationship(source) && !isProfileRelationship(source)) continue;
+    if (profiledRelationships.has(source.id) || source.ends.length !== 2) continue;
+    const [first, second] = source.ends;
+    for (const mapping of endpointMappings(first.concept, second.concept, classProfiles)) {
+      const operations = isProfileRelationship(source)
+        ? prepareProfileSemanticProfileRelationshipOperations([source], mapping, relationshipSources)
+        : prepareProfileSemanticRelationshipOperations([source], mapping, relationshipSources);
+      relationshipOperations.push(...operations);
+    }
+  }
+  const relationships = executeCreations(targetModel, relationshipOperations, relationshipSources, created);
+
+  const generalizationOperations: CreateGeneralizationOperation[] = [];
   const generalizationSources: EntityIdentifier[] = [];
-  const generalizationOperations = [
-    ...prepareProfileSemanticGeneralizationOperations(
-      semanticGeneralizations, mappings, generalizationSources),
-    ...prepareProfileSemanticProfileGeneralizationOperations(
-      profileGeneralizations, mappings, generalizationSources),
-  ];
-  const generalizations = await createSemanticGeneralizationProfiles(
-    context, generalizationOperations, mappings, generalizationSources);
-  // Now we can just return the result.
-  return {
-    classes,
-    relationships,
-    generalizations,
-  };
+  for (const source of sources) {
+    if (!isSemanticGeneralization(source)) continue;
+    if (!created[source.child] || !created[source.parent]) continue;
+    for (const mapping of endpointMappings(source.child, source.parent, created)) {
+      generalizationOperations.push(...prepareProfileSemanticGeneralizationOperations(
+        [source], mapping, generalizationSources));
+    }
+  }
+  const generalizations = executeCreations(targetModel, generalizationOperations, generalizationSources, created);
+  return { classes, relationships, generalizations };
 }
 
-function splitEntitiesToProfile(entities: Entity[]) {
-  const semanticClasses: SemanticClass[] = [];
-  const semanticRelationships: SemanticRelationship[] = [];
-  const semanticGeneralizations: SemanticGeneralization[] = [];
-  const profileClasses: ProfileClass[] = [];
-  const profileRelationships: ProfileRelationship[] = [];
-  const profileGeneralizations: ProfileGeneralization[] = [];
-  entities.forEach(item => {
-    if (isSemanticClass(item)) {
-      semanticClasses.push(item);
-    } else if (isSemanticRelationship(item)) {
-      semanticRelationships.push(item);
-    } else if (isSemanticGeneralization(item)) {
-      semanticGeneralizations.push(item);
-    } else if (isProfileClass(item)) {
-      profileClasses.push(item);
-    } else if (isProfileRelationship(item)) {
-      profileRelationships.push(item);
-    } else if (isProfileGeneralization(item)) {
-      profileGeneralizations.push(item);
+function indexExistingProfiles(entities: EntityRecord) {
+  const classProfiles: ProfilesBySource = Object.create(null);
+  const profiledRelationships = new Set<EntityIdentifier>();
+  const parents: Record<EntityIdentifier, EntityIdentifier[]> = Object.create(null);
+  for (const entity of Object.values(entities)) {
+    if (isProfileClass(entity)) {
+      for (const source of new Set(entity.profiling)) {
+        (classProfiles[source] ??= []).push(entity.id);
+      }
+    } else if (isProfileRelationship(entity)) {
+      for (const end of entity.ends) {
+        for (const source of end.profiling) profiledRelationships.add(source);
+      }
+    } else if (isSemanticGeneralization(entity)) {
+      (parents[entity.child] ??= []).push(entity.parent);
+    }
+  }
+  const parentsOf = (id: EntityIdentifier) => parents[id] ?? [];
+  for (const [source, profiles] of Object.entries(classProfiles)) {
+    if (profiles.length < 2) continue;
+    classProfiles[source] = profiles.filter(profile =>
+      !profiles.some(other => other !== profile && hasPath(profile, other, parentsOf)));
+  }
+  return { classProfiles, profiledRelationships };
+}
+
+/**
+ * Choose one profile per distinct endpoint concept. A self-relationship
+ * uses the same profile at both ends. Unmapped concepts keep their IDs.
+ */
+function* endpointMappings(
+  first: EntityIdentifier | null,
+  second: EntityIdentifier | null,
+  profiles: ProfilesBySource,
+): Generator<EntityToProfileMapping> {
+  const firstOptions = first === null ? [OwlThingIdentifier] : profiles[first] ?? [first];
+  const secondOptions = second === null ? [OwlThingIdentifier] : profiles[second] ?? [second];
+  for (const firstProfile of firstOptions) {
+    for (const secondProfile of first === second ? [firstProfile] : secondOptions) {
+      const mapping: EntityToProfileMapping = Object.create(null);
+      if (first !== null) mapping[first] = firstProfile;
+      if (second !== null) mapping[second] = secondProfile;
+      yield mapping;
+    }
+  }
+}
+
+function executeCreations(
+  targetModel: ProfileTarget,
+  operations: Operation[],
+  sources: EntityIdentifier[],
+  created: ProfilesBySource,
+): EntityIdentifier[] {
+  if (operations.length === 0) return [];
+  const ids: EntityIdentifier[] = [];
+  targetModel.executeOperations(operations).forEach((result, index) => {
+    if (result.success && "id" in result) {
+      (created[sources[index]] ??= []).push(result.id);
+      ids.push(result.id);
     }
   });
-  return {
-    semanticClasses,
-    semanticRelationships,
-    semanticGeneralizations,
-    profileClasses,
-    profileRelationships,
-    profileGeneralizations,
-  }
+  return ids;
 }
 
 export function prepareProfileSemanticClassOperations(
@@ -201,25 +211,6 @@ export function prepareProfileSemanticProfileClassOperations(
     // prepareProfileSemanticClassOperations above.
     controlledVocabularies: [],
   }))
-}
-
-async function createSemanticClassProfiles(
-  context: OperationContext,
-  operations: CreateSemanticModelClassProfile[],
-  mappings: EntityToProfileMapping,
-): Promise<EntityIdentifier[]> {
-  const classProfiles: EntityIdentifier[] = [];
-  (await context.targetModel.executeOperations(operations)).map((item, index) => {
-    if (item.success) {
-      const source = operations[index].entity.profiling?.[0];
-      const target = (item as CreatedEntityOperationResult).id;
-      if (source !== undefined) {
-        mappings[source] = target;
-      }
-      classProfiles.push(target);
-    }
-  });
-  return classProfiles;
 }
 
 export function prepareProfileSemanticRelationshipOperations(
@@ -336,24 +327,6 @@ export function prepareProfileSemanticProfileRelationshipOperations(
   return result;
 }
 
-async function createSemanticRelationshipProfiles(
-  context: OperationContext,
-  operations: CreateSemanticModelRelationshipProfile[],
-  mappings: EntityToProfileMapping,
-  relationshipSources: EntityIdentifier[],
-): Promise<EntityIdentifier[]> {
-  const relationshipProfiles: EntityIdentifier[] = [];
-  (await context.targetModel.executeOperations(operations)).map((item, index) => {
-    if (item.success) {
-      const source = relationshipSources[index];
-      const target = (item as CreatedEntityOperationResult).id;
-      mappings[source] = target;
-      relationshipProfiles.push(target);
-    }
-  });
-  return relationshipProfiles;
-}
-
 export function prepareProfileSemanticGeneralizationOperations(
   generalizations: SemanticGeneralization[],
   mappings: EntityToProfileMapping,
@@ -374,44 +347,4 @@ export function prepareProfileSemanticGeneralizationOperations(
     }));
   });
   return generalizationOperations;
-}
-
-function prepareProfileSemanticProfileGeneralizationOperations(
-  generalizations: ProfileGeneralization[],
-  mappings: EntityToProfileMapping,
-  generalizationSources: EntityIdentifier[],
-): CreateGeneralizationOperation[] {
-  const generalizationOperations: CreateGeneralizationOperation[] = [];
-  generalizations.forEach(item => {
-    const child = mappings[item.child];
-    const parent = mappings[item.parent];
-    if (child === undefined || parent === undefined) {
-      return;
-    }
-    generalizationSources.push(item.id);
-    generalizationOperations.push(createGeneralization({
-      iri: iriToLastSegment(item.iri),
-      child,
-      parent,
-    }));
-  });
-  return generalizationOperations;
-}
-
-async function createSemanticGeneralizationProfiles(
-  context: OperationContext,
-  operations: CreateGeneralizationOperation[],
-  mappings: EntityToProfileMapping,
-  generalizationSources: EntityIdentifier[],
-): Promise<EntityIdentifier[]> {
-  const generalizationProfiles: EntityIdentifier[] = [];
-  (await context.targetModel.executeOperations(operations)).map((item, index) => {
-    if (item.success) {
-      const source = generalizationSources[index];
-      const target = (item as CreatedEntityOperationResult).id;
-      mappings[source] = target;
-      generalizationProfiles.push(target);
-    }
-  });
-  return generalizationProfiles;
 }
