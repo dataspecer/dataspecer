@@ -14,12 +14,7 @@ const subPageLabelKeys: Record<string, string> = {
   "/evolution/review": "nav.evolution",
 };
 
-/** The page each pathname's project-title breadcrumb should link back to. */
-const subPageBasePaths: Record<string, string> = {
-  "/history": "/history",
-  "/evolution": "/evolution",
-  "/evolution/review": "/evolution",
-};
+const managerUrl = import.meta.env.VITE_MANAGER_URL ?? "/";
 
 export function Layout() {
   const location = useLocation();
@@ -37,7 +32,6 @@ function LayoutContent() {
   const location = useLocation();
   const pathname = location.pathname;
   const packageIri = (location.search as Record<string, unknown>).packageIri as string | undefined;
-  const baseSearchString = packageIri ? `?packageIri=${encodeURIComponent(packageIri)}` : "";
   const subPageLabelKey = subPageLabelKeys[pathname];
   const { isLoading } = useModelStore();
   const projectTitle = useProjectTitle(packageIri);
@@ -46,7 +40,7 @@ function LayoutContent() {
     <div className="relative flex min-h-screen flex-col bg-background">
       <header className="sticky top-0 z-50 w-full border-b border-border/40 bg-background/95 backdrop-blur-sm supports-backdrop-filter:bg-background/60">
         <div className="container flex h-14 items-center justify-between gap-2">
-          <a href={import.meta.env.VITE_MANAGER_URL ?? "/"} className="flex min-w-0 items-center gap-2 truncate hover:opacity-80">
+          <a href={managerUrl} className="flex min-w-0 items-center gap-2 truncate hover:opacity-80">
             <strong className="shrink-0">Dataspecer</strong> <span className="truncate">{t("app-name")}</span>
           </a>
           <div className="flex shrink-0 gap-2">
@@ -59,9 +53,10 @@ function LayoutContent() {
       <div className="container flex flex-col gap-1 pt-4">
         <Breadcrumbs
           items={[
+            { label: t("breadcrumbs.home"), href: managerUrl },
             {
               label: projectTitle ?? packageIri ?? t("breadcrumbs.no-specification"),
-              href: subPageLabelKey ? subPageBasePaths[pathname] + baseSearchString : undefined,
+              href: managerUrl,
             },
             ...(subPageLabelKey ? [{ label: t(subPageLabelKey) }] : []),
           ]}
