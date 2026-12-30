@@ -230,14 +230,14 @@ export function prepareProfileSemanticRelationshipOperations(
       result.push(factory.createRelationshipProfile({
         ends: [
           domainEndProfile(mappings, first),
-          rangeEndProfile(mappings, second, item.id, null),
+          rangeEndProfile(mappings, second, item),
         ]
       }));
     } else {
       result.push(factory.createRelationshipProfile({
         ends: [
           domainEndProfile(mappings, second),
-          rangeEndProfile(mappings, first, item.id, null),
+          rangeEndProfile(mappings, first, item),
         ]
       }));
     }
@@ -272,22 +272,22 @@ function domainEndProfile(
 function rangeEndProfile(
   conceptMapping: Record<EntityIdentifier, EntityIdentifier>,
   range: SemanticRelationshipEnd | ProfileRelationshipEnd,
-  profiled: EntityIdentifier,
-  usageNote: LanguageString | null,
+  source: SemanticRelationship | ProfileRelationship,
+  usageNote: LanguageString | null = null,
 ): ProfileRelationshipEnd {
   const concept =
     range.concept === null
       ? OwlThingIdentifier
       : (conceptMapping[range.concept] ?? range.concept);
   return {
-    profiling: [profiled],
+    profiling: [source.id],
     iri: iriToLastSegment(range.iri),
     name: range.name,
-    nameFromProfiled: profiled,
+    nameFromProfiled: source.id,
     description: range.description,
-    descriptionFromProfiled: profiled,
-    usageNote: usageNote,
-    usageNoteFromProfiled: profiled,
+    descriptionFromProfiled: source.id,
+    usageNote,
+    usageNoteFromProfiled: isProfileRelationship(source) ? source.id : null,
     concept: concept,
     cardinality: range.cardinality ?? null,
     externalDocumentationUrl: null,
@@ -312,13 +312,13 @@ export function prepareProfileSemanticProfileRelationshipOperations(
       result.push(factory.createRelationshipProfile({
         ends: [
           domainEndProfile(mappings, first),
-          rangeEndProfile(mappings, second, item.id, null),
+          rangeEndProfile(mappings, second, item),
         ]
       }));
     } else {
       result.push(factory.createRelationshipProfile({
         ends: [
-          rangeEndProfile(mappings, first, item.id, first.usageNote),
+          rangeEndProfile(mappings, first, item, first.usageNote),
           domainEndProfile(mappings, second),
         ]
       }));

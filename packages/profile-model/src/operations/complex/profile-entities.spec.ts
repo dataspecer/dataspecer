@@ -44,6 +44,32 @@ describe("profileEntities", () => {
 
   });
 
+  test("Only profiles can supply usage notes for classes, associations and attributes.", async () => {
+    const source = createDefaultSemanticModelBuilder({ baseIdentifier: "s-", baseIri: "https://example.org/" });
+    const person = source.class({ id: "person" });
+    const pet = source.class({ id: "pet" });
+    source.property({ id: "owns" }).domain(person).range(pet);
+    source.property({ id: "name" }).domain(person).range({ identifier: "http://www.w3.org/2001/XMLSchema#string" });
+
+    const profile = writableTarget({});
+    const first = await profileEntities({ targetModel: profile }, { entities: Object.values(source.build().getEntities()) });
+    const entities = profile.getEntities();
+    expect(entities[first.classes[0]]).toMatchObject({ usageNoteFromProfiled: null });
+    expect(first.relationships).toHaveLength(2);
+    for (const id of first.relationships) {
+      expect(entities[id]).toMatchObject({
+        ends: [{ usageNoteFromProfiled: null }, { usageNoteFromProfiled: null }],
+      });
+    }
+
+    const next = writableTarget({});
+    const second = await profileEntities({ targetModel: next }, { entities: Object.values(entities) });
+    expect(next.getEntities()[second.classes[0]]).toMatchObject({ usageNoteFromProfiled: first.classes[0] });
+    expect(next.getEntities()[second.relationships[0]]).toMatchObject({
+      ends: [{ usageNoteFromProfiled: null }, { usageNoteFromProfiled: first.relationships[0] }],
+    });
+  });
+
   test("Profiles each source ID once and skips generalizations missing a new endpoint.", async () => {
     const source = createDefaultProfileModelBuilder({ baseIdentifier: "source-", baseIri: null });
     const parent = source.class({ id: "parent" });
